@@ -50,8 +50,14 @@ function useRemote() {
     clearTimeout(pressTimer.current);
     pressTimer.current = setTimeout(() => setActiveKey(null), 180);
     try {
-      await action();
+      const result = await action();
       if (request !== lastKey.current) return;
+      // Each answer from the app carries what the TV last said about itself.
+      try {
+        if (result) setTv(JSON.parse(result));
+      } catch {
+        // An older app answers with no status. Keep what we had.
+      }
       setNotice({ text: done });
     } catch (error) {
       if (request !== lastKey.current) return;

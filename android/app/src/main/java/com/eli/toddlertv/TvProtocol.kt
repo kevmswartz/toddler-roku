@@ -185,6 +185,11 @@ internal class TvPairing(context: SSLContext, host: String, private val own: Cer
     }
 }
 
+internal data class TvVolume(val level: Int, val max: Int, val muted: Boolean)
+
+/** An error message from the TV: [link] is set when it refused an app link. */
+internal data class TvComplaint(val at: Long, val link: String?, val messageField: Int?)
+
 internal class WrongCodeException : IOException("That code does not match.")
 
 /**
@@ -198,6 +203,18 @@ internal class TvSession(context: SSLContext, host: String) : Closeable {
     @Volatile var alive = true
         private set
     val serverCertificate: Certificate = link.serverCertificate
+
+    // What the TV has told us about itself. Null until it says.
+    @Volatile var isOn: Boolean? = null
+        private set
+    /** Package of the app on screen. The TV sends it only now and then, so it can be stale or missing. */
+    @Volatile var currentApp: String? = null
+        private set
+    @Volatile var volume: TvVolume? = null
+        private set
+    /** The TV's last complaint, such as a link it would not open, and when it came. */
+    @Volatile var lastError: TvComplaint? = null
+        private set
 
     init {
         Thread({ read() }, "tv-session").apply { isDaemon = true }.start()
@@ -233,8 +250,32 @@ internal class TvSession(context: SSLContext, host: String) : Closeable {
                 val ping = (Proto.child(message, 8)[1] as? Long ?: 0L).toInt()
                 link.send(Proto.bytes(9, Proto.number(1, ping)))
             }
-            40 in message -> started.countDown()
+            3 in message -> lastError = complaint(message[3] as? ByteArray)
+            // Status details are extras: a part we cannot read must not drop the connection.
+            20 in message -> runCatching {
+                val app = Proto.child(Proto.child(message, 20), 1)[12] as? ByteArray
+                app?.toString(Charsets.UTF_8)?.takeIf { it.isNotBlank() }?.let { currentApp = it }
+            }
+            40 in message -> {
+                isOn = runCatching { Proto.child(message, 40)[1] == 1L }.getOrNull()
+                started.countDown()
+            }
+            50 in message -> runCatching {
+                val level = Proto.child(message, 50)
+                volume = TvVolume(
+                    level = (level[7] as? Long ?: 0L).toInt(),
+                    max = (level[6] as? Long ?: 0L).toInt(),
+                    muted = level[8] == 1L
+                )
+            }
         }
+    }
+
+    private fun complaint(error: ByteArray?): TvComplaint {
+        // The TV sends back the message it did not like. Name it if it was a link.
+        val rejected = runCatching { Proto.child(Proto.parse(error ?: ByteArray(0)), 2) }.getOrDefault(emptyMap())
+        val link = runCatching { (Proto.child(rejected, 90)[1] as? ByteArray)?.toString(Charsets.UTF_8) }.getOrNull()
+        return TvComplaint(System.nanoTime(), link, rejected.keys.firstOrNull())
     }
 
     fun press(keyCode: Int) = link.send(Proto.bytes(10, Proto.number(1, keyCode) + Proto.number(2, SHORT_PRESS)))

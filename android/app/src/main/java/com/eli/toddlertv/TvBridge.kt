@@ -61,9 +61,18 @@ internal class TvBridge(
                     if (System.nanoTime() - queuedAt > TimeUnit.SECONDS.toNanos(3)) {
                         throw IOException("The TV was too slow to answer.")
                     }
-                    run(host, paired, action)
-                    val name = settings.getString(NAME_KEY, null) ?: host
-                    postToUi(Runnable { send(reply, id, result = JSONObject().put("name", name).toString()) })
+                    val sentAt = System.nanoTime()
+                    val tv = run(host, paired, action)
+                    if (request.opt("command") == "launch") {
+                        // The TV answers a link it will not open with an error, not with silence.
+                        Thread.sleep(LINK_ANSWER_WAIT_MS)
+                        val refused = tv.lastError?.takeIf { it.at >= sentAt }
+                        if (refused != null) throw LinkRefusedException()
+                    }
+                    val result = status(tv, settings.getString(NAME_KEY, null) ?: host)
+                    postToUi(Runnable { send(reply, id, result = result) })
+                } catch (error: LinkRefusedException) {
+                    postToUi(Runnable { send(reply, id, error = error.message) })
                 } catch (error: WrongTvException) {
                     postToUi(Runnable { send(reply, id, error = error.message) })
                 } catch (_: IOException) {
@@ -76,10 +85,19 @@ internal class TvBridge(
         }
     }
 
-    private fun run(host: String, paired: String, action: (TvSession) -> Unit) {
+    private fun status(tv: TvSession, name: String): String {
+        val status = JSONObject().put("name", name)
+        tv.isOn?.let { status.put("on", it) }
+        tv.currentApp?.let { status.put("app", it) }
+        tv.volume?.let { status.put("volume", it.level).put("volumeMax", it.max).put("muted", it.muted) }
+        return status.toString()
+    }
+
+    private fun run(host: String, paired: String, action: (TvSession) -> Unit): TvSession {
         session?.takeIf { it.alive && sessionHost == host }?.let { open ->
             try {
-                return action(open)
+                action(open)
+                return open
             } catch (_: IOException) {
                 // The connection went stale; connect again below.
             }
@@ -92,7 +110,10 @@ internal class TvBridge(
         }
         session = fresh
         sessionHost = host
+        // The TV sends its volume just after it accepts us. Give it a moment so status has it.
+        if (fresh.volume == null) Thread.sleep(FRESH_STATUS_WAIT_MS)
         action(fresh)
+        return fresh
     }
 
     private fun drop() {
@@ -112,12 +133,18 @@ internal class TvBridge(
         session?.close()
     }
 
+    private class LinkRefusedException : IOException(
+        "The TV would not open that link. The app may not be installed, or the link is not one it knows."
+    )
+
     private class WrongTvException : IOException("A different TV answered. Hold Parents, then tap Choose TV.")
 
     companion object {
         const val HOST_KEY = "tv_host"
         const val NAME_KEY = "tv_name"
         const val CERTIFICATE_KEY = "tv_certificate"
+        private const val LINK_ANSWER_WAIT_MS = 1200L
+        private const val FRESH_STATUS_WAIT_MS = 400L
 
         // Android key codes.
         private val keys = mapOf(

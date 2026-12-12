@@ -5,6 +5,29 @@ import { inApp } from '../tvClient.js';
 
 const isOpen = () => location.hash === '#remote';
 
+// Names for the apps the TV reports by package. Others show as the package itself.
+const APP_NAMES = {
+  'com.google.android.youtube.tv': 'YouTube',
+  'com.google.android.youtube.tvkids': 'YouTube Kids',
+  'com.disney.disneyplus': 'Disney+',
+  'com.netflix.ninja': 'Netflix',
+  'com.amazon.amazonvideo.livingroom': 'Prime Video',
+  'com.cbs.ott': 'Paramount+',
+  'org.pbskids.video': 'PBS Kids',
+  'com.google.android.apps.tv.launcherx': 'Home screen',
+  'com.google.android.tvlauncher': 'Home screen'
+};
+
+// One short line from what the TV has told the app about itself.
+export function tvSummary(tv) {
+  if (tv.on === false) return 'The TV is off';
+  const parts = [];
+  if (tv.app) parts.push(APP_NAMES[tv.app] ?? tv.app);
+  if (tv.muted) parts.push('Muted');
+  else if (Number.isInteger(tv.volume) && tv.volumeMax > 0) parts.push(`Volume ${tv.volume} of ${tv.volumeMax}`);
+  return parts.join(' · ') || 'Ready when you are';
+}
+
 // The address bar's #remote holds the open state, so Android's Back button closes the sheet.
 export function useSheet() {
   const [open, setOpen] = useState(isOpen);
@@ -71,7 +94,7 @@ export function RemoteSheet({ open, hide, remote, children }) {
           <div className="sheet-status">
             <p aria-live="polite">
               <strong>{tv?.name || (refreshing ? 'Finding your TV…' : 'TV remote')}</strong>
-              <small>{tv ? 'Ready when you are' : inApp ? 'Hold Parents to choose your TV' : 'Buttons work in the Android app'}</small>
+              <small>{tv ? tvSummary(tv) : inApp ? 'Hold Parents to choose your TV' : 'Buttons work in the Android app'}</small>
             </p>
             {inApp && <button type="button" className="sheet-button" aria-label="Check the TV"
               onClick={remote.refresh} disabled={refreshing}>
