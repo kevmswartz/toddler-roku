@@ -156,7 +156,10 @@ internal class TvBridge(
         fun fingerprint(certificate: Certificate): String =
             Base64.encodeToString(certificate.encoded, Base64.NO_WRAP)
 
+        // https links, plus YouTube's own scheme: the TV hands that one straight to the YouTube app,
+        // where some TVs find no app for an https YouTube link.
         fun isLink(value: String): Boolean =
-            value.length <= 500 && value.startsWith("https://") && value.none { it.isWhitespace() }
+            value.length <= 500 && value.none { it.isWhitespace() } &&
+                (value.startsWith("https://") || Regex("vnd\\.youtube://[\\w-]{11}").matches(value))
     }
 }

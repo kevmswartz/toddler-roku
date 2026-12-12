@@ -9,7 +9,15 @@ import { useAutoUpdate } from '../update.js';
 import { RemoteSheet, useSheet } from './RemoteSheet.jsx';
 import { getStatus, inApp, openLink, press } from '../tvClient.js';
 import { Shortcuts } from './Shortcuts.jsx';
+import { parseYouTubeId } from '../../shared/shortcuts.js';
 import './remote.css';
+
+// YouTube videos go by YouTube's own scheme, which the TV gives straight to the YouTube app.
+// Some TVs say no app can open the https form of the same link.
+function tvLink(link) {
+  const id = parseYouTubeId(link);
+  return id ? `vnd.youtube://${id}` : link;
+}
 
 const apkUrl = document.querySelector('meta[name="troku-apk-url"]')?.content;
 
@@ -72,7 +80,7 @@ function useRemote() {
   function launch({ id, label, link }) {
     if (Date.now() - launchedAt.current < 2500) return;
     launchedAt.current = Date.now();
-    return run(id, `Opening ${label}`, () => openLink(link));
+    return run(id, `Opening ${label}`, () => openLink(tvLink(link)));
   }
 
   return { tv, refreshing, activeKey, notice, setNotice, refresh, send, launch };
