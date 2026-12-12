@@ -26,20 +26,7 @@ const NETLIFY_CONFIG_API_BASE = 'https://toddler-roku.netlify.app/api/config';
 
 const YOUTUBE_PLAYBACK_MODE_KEY = 'youtube_playback_mode'; // 'roku' or 'app'
 const PARENTAL_PIN_STORAGE_KEY = 'parental_pin';
-const tauriBridge = typeof window !== 'undefined' ? window.__TAURI__ : undefined;
-const tauriInvoke = (() => {
-    if (!tauriBridge) return undefined;
-    if (typeof tauriBridge.invoke === 'function') {
-        return tauriBridge.invoke.bind(tauriBridge);
-    }
-    if (typeof tauriBridge.core?.invoke === 'function') {
-        return tauriBridge.core.invoke.bind(tauriBridge.core);
-    }
-    if (typeof tauriBridge.tauri?.invoke === 'function') {
-        return tauriBridge.tauri.invoke.bind(tauriBridge.tauri);
-    }
-    return undefined;
-})();
+const { tauriInvoke } = rokuClient;
 const isNativeRuntime = Boolean(tauriInvoke);
 
 const TAB_DEFINITIONS = {
@@ -1006,6 +993,9 @@ function registerQuickActionCooldown(source) {
 
 // Initialize on load
 window.addEventListener('DOMContentLoaded', async () => {
+    if (rokuClient.usesNativeBridge || isNativeRuntime) {
+        document.getElementById('androidApkDownload')?.remove();
+    }
     // Log runtime info for debugging
     if (isNativeRuntime) {
         console.log('Running inside Tauri shell');
@@ -1049,7 +1039,16 @@ window.addEventListener('DOMContentLoaded', async () => {
     });
 
     const savedIp = localStorage.getItem(STORAGE_KEY);
-    if (savedIp) {
+    if (rokuClient.usesManagedTarget) {
+        const ipField = document.getElementById('rokuIpField');
+        ipField.classList.remove('flex');
+        ipField.hidden = true;
+        document.getElementById('saveRokuIp').hidden = true;
+        document.getElementById('connectRoku').textContent = 'Check playback status';
+        showStatus(rokuClient.usesNativeBridge
+            ? 'Use Roku IP in the Android toolbar to choose your Roku.'
+            : 'Vite uses ROKU_IP from .env.local.', 'info');
+    } else if (savedIp) {
         document.getElementById('rokuIp').value = savedIp;
         showStatus('Found saved IP: ' + savedIp + '. Attempting to connect...', 'info');
 
@@ -1949,6 +1948,7 @@ function saveIp() {
 
 // Get saved IP
 function getSavedIp() {
+    if (rokuClient.usesManagedTarget) return undefined;
     const ip = localStorage.getItem(STORAGE_KEY);
     if (!ip) {
         showStatus('Ask a grown-up to unlock settings and enter the Roku IP address first.', 'error');
@@ -1957,135 +1957,9 @@ function getSavedIp() {
     return ip;
 }
 
-const RokuTransport = (() => {
-    const xhrSupported = typeof XMLHttpRequest !== 'undefined';
-
-    function buildUrl(ip, endpoint) {
-        const trimmed = (ip || '').trim();
-        if (!trimmed) {
-            throw new Error('Missing Roku IP address.');
-        }
-
-        const protocolMatch = trimmed.match(/^(https?:\/\/)/i);
-        const protocol = protocolMatch ? protocolMatch[1].toLowerCase() : 'http://';
-        const remainder = protocolMatch ? trimmed.slice(protocolMatch[1].length) : trimmed;
-
-        const [hostPortRaw] = remainder.split('/');
-        if (!hostPortRaw) {
-            throw new Error('Invalid Roku address. Double-check the IP in settings.');
-        }
-
-        const hostPort = hostPortRaw.includes(':') ? hostPortRaw : `${hostPortRaw}:8060`;
-        const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-
-        return `${protocol}${hostPort}${path}`;
-    }
-
-    async function request(ip, endpoint, { method = 'GET', body, headers = {}, responseType = 'text' } = {}) {
-        if (!ip) {
-            throw new Error('Missing Roku IP address.');
-        }
-
-        const url = buildUrl(ip, endpoint);
-        const methodUpper = String(method || 'GET').toUpperCase();
-
-        if (tauriInvoke) {
-            try {
-                if (methodUpper === 'GET') {
-                    const raw = await tauriInvoke('roku_get', { url });
-                    if (responseType === 'json') {
-                        try {
-                            return JSON.parse(raw);
-                        } catch (error) {
-                            throw new Error('Failed to parse Roku JSON response');
-                        }
-                    }
-                    return raw;
-                } else {
-                    const payload =
-                        body === undefined || body === null
-                            ? ''
-                            : typeof body === 'string'
-                                ? body
-                                : JSON.stringify(body);
-                    await tauriInvoke('roku_post', { url, body: payload });
-                    return '';
-                }
-            } catch (error) {
-                console.warn('Tauri Roku command failed, falling back to web transport:', error);
-            }
-        }
-
-        if (xhrSupported) {
-            try {
-                const xhr = new XMLHttpRequest();
-                xhr.open(method, url, true);
-                Object.entries(headers).forEach(([key, value]) => {
-                    xhr.setRequestHeader(key, value);
-                });
-
-                return await new Promise((resolve, reject) => {
-                    xhr.onreadystatechange = () => {
-                        if (xhr.readyState === XMLHttpRequest.DONE) {
-                            if (xhr.status >= 200 && xhr.status < 300) {
-                                resolve(responseType === 'json' ? JSON.parse(xhr.responseText) : xhr.responseText);
-                            } else {
-                                reject(new Error(`HTTP ${xhr.status}`));
-                            }
-                        }
-                    };
-                    xhr.onerror = () => reject(new Error('Network error'));
-                    xhr.send(body ?? null);
-                });
-            } catch (error) {
-                console.warn('XHR request failed, falling back to fetch:', error);
-            }
-        }
-
-        try {
-            const fetchOptions = {
-                method,
-                headers
-            };
-
-            if (body !== undefined && body !== null) {
-                fetchOptions.body = body;
-            }
-
-            const response = await fetch(url, fetchOptions);
-            if (!response.ok) {
-                throw new Error(`HTTP ${response.status}`);
-            }
-
-            if (responseType === 'json') {
-                return await response.json();
-            }
-
-            return await response.text();
-        } catch (error) {
-            if (error instanceof TypeError || error.message.includes('Failed to fetch')) {
-                throw new Error('Direct Roku requests were blocked. Build and run with the Tauri shell to avoid browser CORS limits.');
-            }
-            throw error;
-        }
-    }
-
-    async function requestXml(ip, endpoint) {
-        const xmlText = await request(ip, endpoint, { responseType: 'text' });
-        const parser = new DOMParser();
-        return parser.parseFromString(xmlText, 'text/xml');
-    }
-
-    return {
-        request,
-        requestXml,
-        isNative: isNativeRuntime,
-        hasPlugin: () => Boolean(tauriInvoke)
-    };
-})();
 
 async function rokuPost(ip, endpoint) {
-    await RokuTransport.request(ip, endpoint, { method: 'POST' });
+    await rokuClient.request(ip, endpoint, { method: 'POST' });
 }
 
 function encodeRokuPathSegment(segment) {
@@ -2179,6 +2053,12 @@ const COMMON_APPS = [
 
 // Discover Roku devices on the network
 async function discoverRoku() {
+    if (rokuClient.usesManagedTarget) {
+        showStatus(rokuClient.usesNativeBridge
+            ? 'Find the IP under Settings → Network → About on your Roku, then enter it using Roku IP in the Android toolbar.'
+            : 'Set ROKU_IP in .env.local and restart Vite.', 'info');
+        return;
+    }
     if (!isNativeRuntime) {
         showStatus('Roku discovery requires the native app. Please use the Tauri build.', 'error');
         return;
@@ -2223,8 +2103,12 @@ async function discoverRoku() {
 
 // Check Roku status and load apps
 async function checkStatus() {
+    if (rokuClient.usesManagedTarget) {
+        await checkNowPlaying();
+        return;
+    }
     const ip = getSavedIp();
-    if (!ip) {
+    if (ip === null) {
         // If no IP saved, try discovery first
         if (isNativeRuntime) {
             await discoverRoku();
@@ -2264,9 +2148,9 @@ async function checkStatus() {
 // Fetch data from Roku via proxy
 async function fetchRokuData(ip, endpoint) {
     try {
-        return await RokuTransport.requestXml(ip, endpoint);
+        return await rokuClient.requestXml(ip, endpoint);
     } catch (error) {
-        if (!RokuTransport.hasPlugin() && !RokuTransport.isNative) {
+        if (!rokuClient.hasPlugin() && !rokuClient.usesManagedTarget) {
             throw new Error(`${error.message} (build the Tauri shell to bypass browser CORS restrictions)`);
         }
         throw error;
@@ -2362,7 +2246,7 @@ function displayCommonApps() {
 // Launch an app (with optional deep link)
 async function launchApp(appId, appName, contentId = null) {
     const ip = getSavedIp();
-    if (!ip) return;
+    if (ip === null) return;
 
     showStatus(`Launching ${appName}...`, 'info');
 
@@ -2386,10 +2270,28 @@ async function launchApp(appId, appName, contentId = null) {
 // Check what's currently playing
 async function checkNowPlaying() {
     const ip = getSavedIp();
-    if (!ip) return;
+    if (ip === null) return;
 
     const nowPlayingSection = document.getElementById('nowPlayingSection');
     const nowPlayingInfo = document.getElementById('nowPlayingInfo');
+    if (rokuClient.usesManagedTarget) {
+        latestMediaData = null;
+        nowPlayingInfo.textContent = 'Checking playback…';
+        try {
+            const media = await fetchRokuData(ip, '/query/media-player');
+            const player = media.querySelector('player');
+            const state = player?.getAttribute('state');
+            if (!state) throw new Error('Roku returned an invalid playback status.');
+            latestMediaData = media;
+            nowPlayingInfo.textContent = state === 'close' ? 'Nothing is playing.' : 'Playback: ' + state;
+            showStatus(nowPlayingInfo.textContent, 'success');
+        } catch (error) {
+            nowPlayingInfo.textContent = error.message;
+            showStatus(error.message, 'error');
+        }
+        return;
+    }
+
 
     try {
         // Get active app info
@@ -2649,7 +2551,7 @@ async function launchSpecificYouTube(videoId) {
 
     // Play on Roku (default)
     const ip = getSavedIp();
-    if (!ip) {
+    if (ip === null) {
         showStatus('No Roku IP configured. Set it in settings or switch to "Play in App" mode.', 'error');
         return;
     }
@@ -2710,7 +2612,7 @@ async function launchYouTube() {
 
     const appId = '837'; // YouTube app ID
     const ip = getSavedIp();
-    if (!ip) return;
+    if (ip === null) return;
 
     try {
         // YouTube uses contentId parameter
@@ -2891,7 +2793,7 @@ async function tryDisneyDeepLink(contentId, contentType) {
 // Helper to launch with specific params
 async function launchAppWithParams(appId, params = '') {
     const ip = getSavedIp();
-    if (!ip) return;
+    if (ip === null) return;
 
     let endpoint = `/launch/${appId}`;
     if (params) {
@@ -2918,7 +2820,7 @@ async function launchDeepLink() {
     }
 
     const ip = getSavedIp();
-    if (!ip) return;
+    if (ip === null) return;
 
     showStatus(`Launching deep link...`, 'info');
 
@@ -3233,7 +3135,7 @@ async function runMacro(macroId) {
     }
 
     const ip = getSavedIp();
-    if (!ip) return;
+    if (ip === null) return;
 
     macroRunning = true;
     showStatus(`Running macro "${macro.name}"...`, 'info');
@@ -3589,7 +3491,7 @@ function applyTheme(theme) {
 // Send key press to Roku
 async function sendKey(key) {
     const ip = getSavedIp();
-    if (!ip) return;
+    if (ip === null) return;
 
     try {
         await rokuPost(ip, `/keypress/${encodeRokuPathSegment(key)}`);

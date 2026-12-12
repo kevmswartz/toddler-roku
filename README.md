@@ -7,6 +7,68 @@ Toddler Phone Control lets caregivers create a safe TV experience for preschoole
 [![Built with Tauri](https://img.shields.io/badge/Tauri-2.0-blue)](https://tauri.app/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
+## Hosted remote for Android
+
+The standalone project in `android/` loads this UI from a stable HTTPS origin
+and sends Roku button presses and playback-status requests over local Wi-Fi.
+The Android bridge supports the remote keys, playback status and shortcuts.
+
+- **Remote** (`src/remote/`): the page the kids use. Tap **Remote** in the bottom bar
+  (or swipe up on it) for the Roku buttons.
+- **Parents** (`src/admin/`, served at `/admin`; hold **Parents** in the bottom bar): edit the
+  shows and load or save them with a passphrase.
+- **Backend** (`worker/`): a Cloudflare Worker that serves both pages and keeps
+  saved setups in Workers KV. Roku commands never go through it.
+
+Each passphrase (at least five words, stored in the browser's local storage) has its own setup.
+Anyone who knows the words can load and change it. Only a hash of the passphrase reaches KV.
+
+In a desktop Chrome or Edge tab, the hosted page sends commands straight to the Roku. Enter the
+Roku's address under **Parents → This device** and allow local network access when asked. The
+browser can't read the Roku's replies, so playback status and the seek bar need the Android app.
+
+Open copies of the app compare their build with `/version.json` and reload after a deploy.
+
+### Develop and deploy the UI
+
+The hosted remote uses React and Vite. Open **Parents → Classic
+controls** for favorites, the content editor and parental settings.
+
+1. Run `npm ci` with Node.js 22 or newer.
+2. Set `ROKU_IP=192.168.1.100` in `.env.local` using your Roku's IPv4 address.
+   Run `npm run dev` and open the localhost URL shown by Vite.
+3. To work on saved setups locally, run `npm run dev:api` alongside `npm run dev`. Vite
+   forwards `/api` to it.
+4. Sign in with `npx wrangler login`, then run `npm run deploy`. Keep the same HTTPS origin for
+   future deployments, because the Android app is built for it.
+5. Build the APK with that origin and attach it to a GitHub Release as
+   `toddler-roku-remote.apk`. Set `ROKU_ANDROID_RELEASE_REPO=kevmswartz/Troku` when
+   building the site to show an **Android app** download button.
+
+### Build and test on a Samsung phone
+
+Open `android/` in Android Studio. Use JDK 17 or later and install Android SDK
+36. Set `rokuRemoteOrigin` in `android/gradle.properties` to your deployed HTTPS
+origin, or pass it on the command line from `android/` as shown below.
+
+```powershell
+.\gradlew.bat assembleDebug "-ProkuRemoteOrigin=https://remote.example.com"
+adb install -r .\app\build\outputs\apk\debug\app-debug.apk
+```
+
+1. Connect the phone and Roku to the same Wi-Fi. On the Roku, set **Settings →
+   System → Advanced system settings → Control by mobile apps** to **Enabled**.
+2. Open **Toddler Roku Remote**, tap **Scan**, then choose a Roku.
+   To switch later, hold **Parents** and tap **Choose Roku**. You can also enter the address shown
+   under **Settings → Network → About** on the Roku.
+3. Tap **Home** and confirm the Roku shows its home screen. Start a video, then
+   open **Remote** to check the playback status.
+
+The project targets Android SDK 36. When moving to SDK 37 or newer, declare and
+request [Android's local network permission](https://developer.android.com/privacy-and-security/local-network-permission)
+before sending Roku requests. UI deploys reach the app by themselves.
+Rebuild the APK for changes to the native bridge or HTTPS origin.
+
 ---
 
 ## ✨ Features
@@ -57,8 +119,8 @@ cd toddler-phone-control
 # Install dependencies
 npm install
 
-# Build the frontend
-npm run build
+# Build the bundled Tauri frontend
+npm run build:classic
 
 # Run in development mode
 npm run tauri:dev
@@ -389,8 +451,9 @@ See `netlify/README.md` for complete setup guide.
 
 ```bash
 # Frontend build
-npm run build              # Build once
-npm run dev                # Watch mode (auto-rebuild)
+npm run build              # Build the hosted React remote and classic controls
+npm run build:classic      # Build the bundled Tauri frontend
+npm run dev                # Vite dev server with the local Roku proxy
 
 # Desktop development
 npm run tauri:dev          # Launch Tauri in dev mode
@@ -402,14 +465,14 @@ npm run android:build      # Android APK
 
 ### Custom Build Process
 
-The build script (`scripts/build.js`) does:
+Vite builds the hosted remote. The classic build script (`scripts/build.js`) does:
 1. Cleans `dist/` directory
 2. Compiles Tailwind CSS from `styles/tailwind.css`
-3. Copies `index.html` and `app.js`
+3. Copies the classic HTML and JavaScript
 4. Copies vendor files (canvas-confetti)
 5. Copies `public/` directory recursively
 
-**Important:** Always run `npm run build` before Tauri commands, as Tauri's `frontendDist` points to `../dist`.
+Tauri runs `npm run build:classic` to prepare its bundled frontend in `dist/`.
 
 ### Adding New Tauri Commands
 

@@ -1,6 +1,11 @@
 # Build artifacts
 dist/
 passy.md
+.env.local
+android/.gradle/
+android/.idea/
+android/local.properties
+android/**/build/
 
 # Tauri generated build output (keep final bundles)
 src-tauri/target/
@@ -26,3 +31,7 @@ public/config/app-config.custom.json
 
 # Local Netlify folder
 .netlify
+
+# Cloudflare local state and secrets
+.dev.vars
+.wrangler/

@@ -1,0 +1,28 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "troku",
+	"main": "worker/index.js",
+	"compatibility_date": "2026-12-10",
+	"assets": {
+		"directory": "./dist",
+		"run_worker_first": [
+			"/api/*"
+		]
+	},
+	"kv_namespaces": [
+		{
+			"binding": "SHORTCUTS",
+			"id": "add76ea6ac744cecb49558295c8c451e"
+		}
+	],
+	"ratelimits": [
+		{ "name": "LOAD_LIMIT", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } },
+		{ "name": "SAVE_LIMIT", "namespace_id": "1003", "simple": { "limit": 10, "period": 60 } }
+	],
+	"observability": {
+		"enabled": true,
+		"traces": {
+			"enabled": true
+		}
+	}
+}

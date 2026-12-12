@@ -4,8 +4,8 @@
   "version": "1.0.0",
   "identifier": "com.eli.rokucontrol",
   "build": {
-    "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build",
+    "beforeDevCommand": "npm run build:classic",
+    "beforeBuildCommand": "npm run build:classic",
     "frontendDist": "../dist"
   },
   "app": {

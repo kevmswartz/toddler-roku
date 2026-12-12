@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "remote", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev", "--", "--port", "5180", "--strictPort"], "port": 5180, "url": "http://127.0.0.1:5180" },
+    { "name": "backend", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev:api"], "port": 8787, "url": "http://127.0.0.1:8787" }
+  ]
+}

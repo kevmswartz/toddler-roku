@@ -1,14 +1,17 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const androidReleaseUrl = require('./android-release.cjs');
 
 const projectRoot = path.resolve(__dirname, '..');
 const distDir = path.join(projectRoot, 'dist');
 const args = process.argv.slice(2);
 const watchMode = args.includes('--watch');
+const includeClassic = args.includes('--include-classic');
 
 const staticFiles = [
-  'index.html',
+  'classic.html',
+  'rokuClient.js',
   'app.js'
   // Config files (app-config.json, button-types.json, rooms.json) are in public/config/
   // and are copied via copyDirectoryContents('public', distDir) below
@@ -108,13 +111,23 @@ function buildTailwind() {
 }
 
 function build() {
-  cleanDist();
+  const downloadUrl = androidReleaseUrl(process.env.ROKU_ANDROID_RELEASE_REPO);
+
+  if (!includeClassic) cleanDist();
   buildTailwind();
   staticFiles.forEach(file => copyFile(file, distDir));
 
-  // Copy contents of public directory to dist (not the directory itself)
-  const publicDir = path.join(projectRoot, 'public');
-  copyDirectoryContents(publicDir, distDir);
+  const classicPath = path.join(distDir, 'classic.html');
+  let html = fs.readFileSync(classicPath, 'utf8');
+  if (includeClassic) html = html.replace('data-troku-return hidden', '');
+  if (downloadUrl) html = html.replace(/<!-- apk-download\s*([\s\S]*?)\s*apk-download -->/, (_, link) =>
+    link.replace('__ROKU_APK_URL__', downloadUrl));
+  fs.writeFileSync(classicPath, html);
+
+  if (!includeClassic) {
+    fs.renameSync(classicPath, path.join(distDir, 'index.html'));
+    copyDirectoryContents(path.join(projectRoot, 'public'), distDir);
+  }
   console.log(`Build complete. Assets copied to ${distDir}`);
 }
 
@@ -143,6 +156,7 @@ function triggerBuild(reason = 'file change') {
     console.log(`Build finished (${label}) in ${duration}ms`);
   } catch (error) {
     console.error('Build failed:', error);
+    if (!watchMode) process.exitCode = 1;
   } finally {
     buildInProgress = false;
     if (pendingBuild) {

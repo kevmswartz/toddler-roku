@@ -1,0 +1,86 @@
+// @vitest-environment node
+import { beforeEach, expect, test } from 'vitest';
+import worker from './index.js';
+import { makePassphrase, normalizePassphrase } from '../shared/passphrase.js';
+import { DEFAULT_SHORTCUTS, launchPath, missingDefaults, normalizeShortcuts, parseYouTubeId } from '../shared/shortcuts.js';
+
+const PHRASE = 'otter moon pickle train daisy';
+const item = { id: 'a', label: 'Bluey', appId: '837', contentId: 'JXOTmWl5t3A' };
+let env;
+let store;
+
+beforeEach(() => {
+  store = new Map();
+  const limiter = () => ({ limit: async () => ({ success: true }) });
+  env = {
+    LOAD_LIMIT: limiter(),
+    SAVE_LIMIT: limiter(),
+    SHORTCUTS: {
+      get: async key => JSON.parse(store.get(key) ?? 'null'),
+      put: async (key, value) => { store.set(key, value); }
+    }
+  };
+});
+
+function call(method, body, phrase = PHRASE) {
+  return worker.fetch(new Request('https://troku.test/api/config', {
+    method, body: body && JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', ...(phrase && { Authorization: `Bearer ${phrase}` }) }
+  }), env);
+}
+
+test('saves and loads a config by passphrase, however it is typed', async () => {
+  expect((await call('GET')).status).toBe(404);
+  expect((await call('PUT', { shortcuts: [item, { ...item, id: 'b', hidden: true }] })).status).toBe(200);
+  const config = await (await call('GET', undefined, ' Otter-MOON, pickle  train daisy')).json();
+  expect(config.shortcuts.map(({ id }) => id)).toEqual(['a', 'b']);
+  expect((await call('GET', undefined, 'otter moon pickle train tulip')).status).toBe(404);
+  expect([...store.keys()].join()).not.toContain('otter');
+});
+
+test('rejects missing or short passphrases', async () => {
+  for (const phrase of [null, 'one two', 'a b c d e']) {
+    expect((await call('GET', undefined, phrase)).status).toBe(401);
+    expect((await call('PUT', { shortcuts: [item] }, phrase)).status).toBe(401);
+  }
+  expect(store.size).toBe(0);
+});
+
+test('limits guesses and saves', async () => {
+  env.LOAD_LIMIT.limit = env.SAVE_LIMIT.limit = async () => ({ success: false });
+  expect((await call('GET')).status).toBe(429);
+  expect((await call('PUT', { shortcuts: [item] })).status).toBe(429);
+});
+
+test('makes valid passphrases', () => {
+  for (let i = 0; i < 50; i++) expect(normalizePassphrase(makePassphrase())).not.toBeNull();
+});
+
+test('rejects bad shortcut lists', async () => {
+  for (const shortcuts of [null, [null], [item, item], [{ ...item, appId: '1/../x' }], [{ ...item, image: 'javascript:alert(1)' }]]) {
+    expect((await call('PUT', { shortcuts })).status).toBe(400);
+  }
+});
+
+test('builds launch paths and reads YouTube links', () => {
+  const [shortcut] = normalizeShortcuts([item]);
+  expect(launchPath(shortcut)).toBe('/launch/837?contentId=JXOTmWl5t3A');
+  expect(launchPath({ appId: '12', contentId: 'a b&c', mediaType: 'movie' })).toBe('/launch/12?contentId=a%20b%26c&mediaType=movie');
+  for (const link of ['JXOTmWl5t3A', 'youtu.be/JXOTmWl5t3A?t=3', 'https://m.youtube.com/watch?list=x&v=JXOTmWl5t3A', 'https://www.youtube.com/shorts/JXOTmWl5t3A']) {
+    expect(parseYouTubeId(link)).toBe('JXOTmWl5t3A');
+  }
+  expect(parseYouTubeId('https://evil.test/watch?v=JXOTmWl5t3A')).toBeNull();
+});
+
+test('the built-in list can be saved as it is', () => {
+  expect(normalizeShortcuts(DEFAULT_SHORTCUTS)).toEqual(DEFAULT_SHORTCUTS);
+});
+
+test('finds only the built-in shows a saved list lacks', () => {
+  const renamed = { ...DEFAULT_SHORTCUTS[2], id: 'mine', label: 'My name for it' };
+  const missing = missingDefaults([item, renamed]);
+  expect(missing).not.toContainEqual(DEFAULT_SHORTCUTS[2]);
+  expect(missing.map(({ contentId }) => contentId)).not.toContain(item.contentId);
+  expect(missing).toHaveLength(DEFAULT_SHORTCUTS.length - 2);
+  expect(missingDefaults(DEFAULT_SHORTCUTS)).toEqual([]);
+});

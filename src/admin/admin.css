@@ -1,0 +1,60 @@
+details { margin-top: 16px; }
+summary { cursor: pointer; font-size: 14px; color: var(--muted); }
+
+dialog form .primary-button { width: 100%; margin-top: 20px; }
+
+.form-error, .save-bar [data-error="true"] { color: #a1321b; }
+.editor { max-height: calc(100dvh - 32px); overflow-y: auto; }
+.editor .segmented { margin-top: 16px; }
+
+.admin-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 -6px; }
+.admin-heading h1 { font: 700 32px/1.1 var(--display); letter-spacing: -0.06em; }
+.admin-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.admin-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; border-radius: 16px; }
+.admin-list strong { flex: 1 1 130px; min-width: 0; overflow-wrap: anywhere; }
+.admin-list strong small { margin-left: 8px; color: var(--muted); font-weight: 400; }
+.admin-list .shortcut-picture { width: 76px; flex: none; border-radius: 10px; font-size: 24px; }
+.admin-list li[data-hidden="true"] .shortcut-picture { opacity: 0.4; }
+.row-actions { display: flex; gap: 6px; margin-left: auto; }
+
+.save-bar {
+  position: fixed;
+  right: 14px;
+  bottom: calc(var(--nav-space) - 6px);
+  left: 14px;
+  z-index: 3;
+  width: fit-content;
+  max-width: 460px;
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 12px 16px;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 10px 34px #2a1a5240;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.parents-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; max-width: 640px; }
+.card-help { margin-top: 8px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+.phrase { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; font-weight: 700; overflow-wrap: anywhere; }
+.soft-button, .text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 42px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: #efe8fd;
+  color: #4a2c99;
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.soft-button svg { width: 18px; height: 18px; }
+.text-button { padding-inline: 6px; background: none; color: var(--muted); font-size: 14px; }

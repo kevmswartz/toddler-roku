@@ -15,7 +15,7 @@ The Netlify deployment provides:
 ## Quick Start
 
 1. **Deploy to Netlify** (auto-detects `netlify.toml`)
-2. **Set Environment Variable**: `CONFIG_PASSPHRASE` (default: `blue mountain coffee morning sunshine`)
+2. **Set Environment Variable**: `CONFIG_PASSPHRASE`
 3. **Access Admin UI**: Visit `https://your-site.netlify.app/admin`
 4. **Login** with your passphrase
 5. **Manage** buttons, images, and settings visually
@@ -131,7 +131,7 @@ Updates the configuration in blob storage. **Requires passphrase authentication.
 ```bash
 curl -X POST https://toddler-roku.netlify.app/api/config \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer blue mountain coffee morning sunshine" \
+  -H "Authorization: Bearer <your-config-passphrase>" \
   -d '{"tabs": [...]}'
 ```
 
@@ -245,7 +245,6 @@ List all uploaded images from Netlify Blobs.
 
 **Optional:**
 - `CONFIG_PASSPHRASE` - Custom 5-word passphrase for authentication
-  - Default: `blue mountain coffee morning sunshine`
   - Set in Netlify dashboard: Site Settings → Environment Variables
   - Format: Five words separated by spaces (case-insensitive)
 
@@ -266,12 +265,12 @@ async function loadConfig() {
 
 ## Initializing Blob Storage
 
-To upload your initial configuration, you'll need your passphrase (default: `blue mountain coffee morning sunshine`):
+To upload your initial configuration, you'll need your passphrase:
 
 ```bash
 curl -X POST https://toddler-roku.netlify.app/api/config-import \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer blue mountain coffee morning sunshine" \
+  -H "Authorization: Bearer <your-config-passphrase>" \
   -d '{"key": "app-config", "data": {...}}'
 ```
 
@@ -282,7 +281,7 @@ fetch('https://toddler-roku.netlify.app/api/config-import', {
   method: 'POST',
   headers: {
     'Content-Type': 'application/json',
-    'Authorization': 'Bearer blue mountain coffee morning sunshine'
+    'Authorization': 'Bearer <your-config-passphrase>'
   },
   body: JSON.stringify({
     key: 'app-config',
@@ -345,7 +344,6 @@ For production, consider restricting origins to your app's domains.
 
 All POST endpoints (config updates, imports) require a 5-word passphrase:
 
-**Default Passphrase:** `blue mountain coffee morning sunshine`
 
 **To set a custom passphrase:**
 1. Go to Netlify dashboard → Site Settings → Environment Variables
@@ -356,7 +354,7 @@ All POST endpoints (config updates, imports) require a 5-word passphrase:
 **Usage:**
 ```bash
 curl -X POST https://your-site.netlify.app/api/config \
-  -H "Authorization: Bearer blue mountain coffee morning sunshine" \
+  -H "Authorization: Bearer <your-config-passphrase>" \
   -H "Content-Type: application/json" \
   -d '{"tabs": [...]}'
 ```

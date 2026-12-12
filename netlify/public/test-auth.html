@@ -168,7 +168,7 @@
                 <input
                     type="text"
                     id="passphrase"
-                    placeholder="e.g., blue mountain coffee morning sunshine"
+                    placeholder="Enter your cloud config passphrase"
                     required
                 >
             </div>
@@ -189,12 +189,9 @@
 
             <pre>curl -X POST https://toddler-roku.netlify.app/api/config \\
   -H "Content-Type: application/json" \\
-  -H "Authorization: Bearer blue mountain coffee morning sunshine" \\
+  -H "Authorization: Bearer &lt;your-config-passphrase&gt;" \\
   -d '{"tabs": [...]}'</pre>
 
-            <p style="margin-top: 15px; color: #555; font-size: 14px;">
-                <strong>Default passphrase:</strong> <code>blue mountain coffee morning sunshine</code>
-            </p>
             <p style="margin-top: 10px; color: #555; font-size: 14px;">
                 Set custom passphrase via environment variable: <code>CONFIG_PASSPHRASE</code>
             </p>

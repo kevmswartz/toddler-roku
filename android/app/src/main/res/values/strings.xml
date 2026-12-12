@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Toddler Roku Remote</string>
+    <string name="roku_ip">Roku IP</string>
+    <string name="roku_ip_hint">192.168.1.100</string>
+    <string name="roku_ip_help">Scan for Rokus on your Wi-Fi or enter the IP from Settings → Network → About on the Roku.</string>
+    <string name="scan_roku">Scan</string>
+    <string name="scanning_roku">Looking for Rokus on your Wi-Fi…</string>
+    <string name="select_roku">Choose a Roku</string>
+    <string name="enter_roku_ip">Enter IP</string>
+    <string name="no_rokus_found">No Rokus found. Check that your phone and Roku are on the same Wi-Fi, or enter the IP manually.</string>
+    <string name="roku_scan_failed">Roku discovery failed. You can enter the IP manually.</string>
+    <string name="roku_device_with_ip">%1$s (%2$s)</string>
+    <string name="roku_selected">Controlling %1$s</string>
+    <string name="invalid_roku_ip">Enter a valid IPv4 address.</string>
+    <string name="offline">Can’t reach Troku. Check the internet connection.</string>
+    <string name="try_again">Try again</string>
+    <string name="webview_update">Update Android System WebView or Chrome, then reopen the app.</string>
+    <string name="browser_unavailable">No browser is available for this link.</string>
+</resources>

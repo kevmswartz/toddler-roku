@@ -1,0 +1,360 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import {
+  ArrowDown, ArrowUp, CloudDownload, CloudUpload, Dices, Eye, EyeOff, Pencil, Plus, RefreshCw, Trash2, Tv, X
+} from 'lucide-react';
+import '@fontsource-variable/dm-sans';
+import '@fontsource-variable/space-grotesk';
+import '../../rokuClient.js';
+import '../remote/remote.css';
+import './admin.css';
+import { makePassphrase, normalizePassphrase } from '../../shared/passphrase.js';
+import {
+  COMMON_APPS, MAX_SHORTCUTS, missingDefaults, normalizeShortcut, parseYouTubeId, YOUTUBE_APP_ID
+} from '../../shared/shortcuts.js';
+import { BottomNav } from '../BottomNav.jsx';
+import { BrowserRoku } from '../BrowserRoku.jsx';
+import { getPassphrase, loadConfig, readConfig, saveConfig, setPassphrase, storeConfig } from '../config.js';
+import { ShortcutPicture } from '../ShortcutPicture.jsx';
+import { updateNow } from '../update.js';
+
+function Editor({ shortcut, onSave, onClose }) {
+  const dialog = useRef(null);
+  const isVideo = shortcut.appId === YOUTUBE_APP_ID && Boolean(shortcut.contentId);
+  const [kind, setKind] = useState(shortcut.isNew || isVideo ? 'youtube' : 'app');
+  const [error, setError] = useState('');
+
+  useEffect(() => { dialog.current.showModal(); }, []);
+
+  function submit(event) {
+    event.preventDefault();
+    const form = Object.fromEntries(new FormData(event.currentTarget));
+    const contentId = kind === 'youtube' ? parseYouTubeId(form.link) : form.contentId;
+    if (contentId === null) {
+      setError('That does not look like a YouTube video link.');
+      return;
+    }
+    try {
+      onSave(normalizeShortcut({
+        id: shortcut.id, hidden: shortcut.hidden, label: form.label, emoji: form.emoji, image: form.image,
+        appId: kind === 'youtube' ? YOUTUBE_APP_ID : form.appId,
+        contentId, mediaType: kind === 'youtube' ? '' : form.mediaType
+      }));
+    } catch (failure) {
+      setError(failure.message);
+    }
+  }
+
+  return (
+    <dialog ref={dialog} className="settings-dialog editor" aria-labelledby="editor-heading" onClose={onClose}>
+      <div className="dialog-header">
+        <h2 id="editor-heading">{shortcut.isNew ? 'Add a shortcut' : 'Edit shortcut'}</h2>
+        <button className="icon-button" type="button" aria-label="Close" onClick={() => dialog.current.close()}>
+          <X aria-hidden="true" />
+        </button>
+      </div>
+      <form onSubmit={submit}>
+        <div className="segmented" role="group" aria-label="Shortcut type">
+          <button type="button" aria-pressed={kind === 'youtube'} onClick={() => setKind('youtube')}>YouTube video</button>
+          <button type="button" aria-pressed={kind === 'app'} onClick={() => setKind('app')}>Roku app</button>
+        </div>
+        <label>Name
+          <input name="label" defaultValue={shortcut.label} maxLength={40} required autoFocus />
+        </label>
+        {kind === 'youtube' ? (
+          <label>YouTube link
+            <input name="link" defaultValue={isVideo ? `https://youtu.be/${shortcut.contentId}` : ''}
+              placeholder="https://youtu.be/…" required />
+          </label>
+        ) : (
+          <label>Roku app ID
+            <input name="appId" list="common-apps" inputMode="numeric" pattern="[0-9]{1,10}"
+              title="Numbers only" defaultValue={shortcut.appId} required />
+            <datalist id="common-apps">
+              {COMMON_APPS.map(({ appId, name }) => <option key={appId} value={appId}>{name}</option>)}
+            </datalist>
+            <small>{COMMON_APPS.map(({ appId, name }) => `${name} ${appId}`).join(' · ')}</small>
+          </label>
+        )}
+        <details>
+          <summary>More options</summary>
+          <label>Emoji, if there is no picture
+            <input name="emoji" defaultValue={shortcut.emoji} maxLength={16} />
+          </label>
+          <label>Picture link
+            <input name="image" defaultValue={shortcut.image} placeholder="https://…" maxLength={500} />
+          </label>
+          {kind === 'app' && <>
+            <label>Show or movie ID
+              <input name="contentId" defaultValue={isVideo ? '' : shortcut.contentId} maxLength={200} />
+            </label>
+            <label>Media type
+              <input name="mediaType" defaultValue={shortcut.mediaType} placeholder="movie or series" maxLength={20} />
+            </label>
+          </>}
+        </details>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <button className="primary-button">{shortcut.isNew ? 'Add' : 'Done'}</button>
+      </form>
+    </dialog>
+  );
+}
+
+// Only shown until a passphrase is stored on this device.
+function ConnectForm({ busy, onLoad, onCreate }) {
+  const [words, setWords] = useState('');
+  const [problem, setProblem] = useState(null);
+
+  async function load(event) {
+    event.preventDefault();
+    const phrase = normalizePassphrase(words);
+    if (!phrase) {
+      setProblem({ text: 'Use at least five words.' });
+      return;
+    }
+    setProblem(null);
+    try {
+      await onLoad(phrase);
+    } catch (failure) {
+      setProblem(failure.status === 404
+        ? { text: 'Nothing is saved under those words yet. Check the spelling, or start a new setup with them.', phrase }
+        : { text: failure.message });
+    }
+  }
+
+  function edit(value) {
+    setWords(value);
+    setProblem(null);
+  }
+
+  return (
+    <form onSubmit={load}>
+      <p className="card-help">Use the same five words on every phone to share one setup. Anyone who knows them can change it.</p>
+      <label>Passphrase
+        <input value={words} onChange={event => edit(event.target.value)} placeholder="five words of your own"
+          autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck="false" maxLength={200} required />
+      </label>
+      {problem && <p className="form-error" role="alert">{problem.text}</p>}
+      <div className="card-actions">
+        {problem?.phrase
+          ? <button className="primary-button" type="button" disabled={busy}
+            onClick={() => onCreate(problem.phrase).catch(failure => setProblem({ text: failure.message }))}>
+            <CloudUpload aria-hidden="true" /> Start new setup
+          </button>
+          : <button className="primary-button" disabled={busy}><CloudDownload aria-hidden="true" /> {busy ? 'Loading…' : 'Load'}</button>}
+        <button className="soft-button" type="button" onClick={() => edit(makePassphrase())}>
+          <Dices aria-hidden="true" /> Pick words for me
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function ConnectedCard({ phrase, busy, onLoad, onSave, onForget }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <>
+      <p className="phrase">
+        <span>{shown ? phrase.replaceAll('-', ' ') : '••••• ••••• ••••• ••••• •••••'}</span>
+        <button className="icon-button" type="button" aria-label={shown ? 'Hide passphrase' : 'Show passphrase'}
+          onClick={() => setShown(!shown)}>{shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}</button>
+      </p>
+      <div className="card-actions">
+        <button className="primary-button" type="button" disabled={busy} onClick={onSave}><CloudUpload aria-hidden="true" /> Save</button>
+        <button className="soft-button" type="button" disabled={busy} onClick={onLoad}><CloudDownload aria-hidden="true" /> Load</button>
+        <button className="text-button" type="button" disabled={busy} onClick={onForget}>Forget on this device</button>
+      </div>
+    </>
+  );
+}
+
+function DeviceCard({ onMessage }) {
+  async function run(action) {
+    try {
+      const text = await action();
+      if (text) onMessage({ text });
+    } catch (failure) {
+      onMessage({ text: failure.message, error: true });
+    }
+  }
+  return (
+    <section className="side-card">
+      <h2>This device</h2>
+      {window.rokuClient.usesBrowser && <BrowserRoku onConnected={() => onMessage({ text: 'Connected. Try the remote.' })} />}
+      <div className="card-actions">
+        {window.rokuClient.usesNativeBridge && (
+          <button className="soft-button" type="button" onClick={() => run(() => window.rokuClient.chooseRoku())}>
+            <Tv aria-hidden="true" /> Choose Roku
+          </button>
+        )}
+        <button className="soft-button" type="button"
+          onClick={() => run(async () => await updateNow() ? 'Updating…' : 'You have the latest version.')}>
+          <RefreshCw aria-hidden="true" /> Check for updates
+        </button>
+        <a className="text-button" href="/classic.html">Classic controls</a>
+      </div>
+    </section>
+  );
+}
+
+function App() {
+  const [items, setItems] = useState(() => readConfig().shortcuts);
+  const [phrase, setPhrase] = useState(getPassphrase);
+  const [dirty, setDirty] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(null);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = event => event.preventDefault();
+    addEventListener('beforeunload', warn);
+    return () => removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  useEffect(() => {
+    if (!message || message.error) return;
+    const timer = setTimeout(() => setMessage(null), 4000);
+    return () => clearTimeout(timer);
+  }, [message]);
+
+  async function working(action) {
+    setBusy(true);
+    try {
+      await action();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function remember(next) {
+    setPassphrase(next);
+    setPhrase(next);
+  }
+
+  function apply(config) {
+    setItems(storeConfig(config).shortcuts);
+    setDirty(false);
+  }
+
+  const load = next => working(async () => {
+    const config = await loadConfig(next);
+    // A second phone with its own list should not lose it by surprise.
+    const own = dirty || (!phrase && readConfig().updatedAt);
+    if (own && !confirm('Replace the shortcuts on this device with the saved setup?')) return;
+    apply(config);
+    remember(next);
+    setMessage({ text: 'Setup loaded.' });
+  });
+
+  const create = next => working(async () => {
+    apply(await saveConfig(next, items));
+    remember(next);
+    setMessage({ text: 'Setup saved. Write your five words down.' });
+  });
+
+  const save = () => working(async () => {
+    apply(phrase ? await saveConfig(phrase, items) : { shortcuts: items, updatedAt: new Date().toISOString() });
+    setMessage({ text: phrase ? 'Saved. Other devices can take a minute to update.' : 'Saved on this device.' });
+  });
+
+  const report = promise => promise.catch(failure => setMessage({ text: failure.message, error: true }));
+
+  function forget() {
+    if (!confirm('Forget the passphrase on this device? Your shortcuts stay here, and the saved setup is kept.')) return;
+    remember('');
+  }
+
+  function change(next) {
+    setItems(next);
+    setDirty(true);
+    setMessage(null);
+  }
+
+  const missing = missingDefaults(items);
+
+  function addBuiltIn() {
+    const added = missing.slice(0, MAX_SHORTCUTS - items.length);
+    if (added.length === 0) {
+      setMessage({ text: `The list is full at ${MAX_SHORTCUTS} shows.`, error: true });
+      return;
+    }
+    change([...items, ...added]);
+  }
+
+  function move(index, step) {
+    const next = [...items];
+    [next[index], next[index + step]] = [next[index + step], next[index]];
+    change(next);
+  }
+
+  function keep(shortcut) {
+    const exists = items.some(({ id }) => id === shortcut.id);
+    change(exists ? items.map(item => item.id === shortcut.id ? shortcut : item) : [...items, shortcut]);
+    setEditing(null);
+  }
+
+  return (
+    <>
+      <main className="page parents-page">
+        <section className="side-card" aria-labelledby="sync-heading">
+          <h2 id="sync-heading">{phrase ? 'Shared setup' : 'Load or share a setup'}</h2>
+          {phrase
+            ? <ConnectedCard phrase={phrase} busy={busy} onSave={() => report(save())} onForget={forget}
+              onLoad={() => report(load(phrase))} />
+            : <ConnectForm busy={busy} onLoad={load} onCreate={create} />}
+        </section>
+
+        <div className="admin-heading">
+          <h1>Shows</h1>
+          <button className="primary-button" type="button" onClick={() => setEditing({
+            id: crypto.randomUUID(), isNew: true, label: '', emoji: '', image: '',
+            appId: '', contentId: '', mediaType: '', hidden: false
+          })}><Plus aria-hidden="true" /> Add</button>
+        </div>
+        {missing.length > 0 && (
+          <button className="soft-button" type="button" onClick={addBuiltIn}>
+            <Plus aria-hidden="true" /> Add built-in shows ({missing.length})
+          </button>
+        )}
+        {items.length === 0 && <p className="empty">No shortcuts yet.</p>}
+        <ul className="admin-list">
+          {items.map((item, index) => (
+            <li key={item.id} className="side-card" data-hidden={item.hidden}>
+              <ShortcutPicture shortcut={item} />
+              <strong>{item.label}{item.hidden && <small>Hidden</small>}</strong>
+              <div className="row-actions">
+                <button className="icon-button" type="button" disabled={index === 0}
+                  aria-label={`Move ${item.label} up`} onClick={() => move(index, -1)}><ArrowUp aria-hidden="true" /></button>
+                <button className="icon-button" type="button" disabled={index === items.length - 1}
+                  aria-label={`Move ${item.label} down`} onClick={() => move(index, 1)}><ArrowDown aria-hidden="true" /></button>
+                <button className="icon-button" type="button" aria-label={`${item.hidden ? 'Show' : 'Hide'} ${item.label}`}
+                  onClick={() => change(items.map(other => other === item ? { ...item, hidden: !item.hidden } : other))}>
+                  {item.hidden ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                </button>
+                <button className="icon-button" type="button" aria-label={`Edit ${item.label}`}
+                  onClick={() => setEditing(item)}><Pencil aria-hidden="true" /></button>
+                <button className="icon-button" type="button" aria-label={`Delete ${item.label}`}
+                  onClick={() => change(items.filter(other => other !== item))}><Trash2 aria-hidden="true" /></button>
+              </div>
+            </li>
+          ))}
+        </ul>
+
+        <DeviceCard onMessage={setMessage} />
+      </main>
+      {(dirty || message) && (
+        <div className="save-bar">
+          <p role="status" data-error={Boolean(message?.error)}>{message?.text ?? 'You have unsaved changes.'}</p>
+          {dirty && <button className="primary-button" type="button" disabled={busy} onClick={() => report(save())}>
+            {busy ? 'Saving…' : 'Save'}
+          </button>}
+        </div>
+      )}
+      <BottomNav page="parents" />
+      {editing && <Editor shortcut={editing} onSave={keep} onClose={() => setEditing(null)} />}
+    </>
+  );
+}
+
+createRoot(document.getElementById('app')).render(<App />);

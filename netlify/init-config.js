@@ -9,7 +9,6 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
 const NETLIFY_URL = 'https://toddler-roku.netlify.app';
-const DEFAULT_PASSPHRASE = 'blue mountain coffee morning sunshine';
 
 async function uploadConfig(configPath, passphrase) {
   try {
@@ -22,7 +21,6 @@ async function uploadConfig(configPath, passphrase) {
 
     // Upload to Netlify
     console.log(`\n🚀 Uploading to ${NETLIFY_URL}/api/config-import...`);
-    console.log(`🔑 Using passphrase: ${passphrase.substring(0, 10)}...`);
 
     const response = await fetch(`${NETLIFY_URL}/api/config-import`, {
       method: 'POST',
@@ -55,13 +53,13 @@ async function uploadConfig(configPath, passphrase) {
   }
 }
 
-// Get config path and passphrase from command line or use defaults
+// Get config path and passphrase from the command line or environment
 const configPath = process.argv[2] || '../public/config/app-config.json';
-const passphrase = process.argv[3] || DEFAULT_PASSPHRASE;
+const passphrase = process.argv[3] || process.env.CONFIG_PASSPHRASE;
 
-if (passphrase === DEFAULT_PASSPHRASE) {
-  console.log('\n⚠️  Using default passphrase. Pass your custom passphrase as second argument.');
-  console.log('   Example: node init-config.js config.json "my five word passphrase here"\n');
+if (!passphrase) {
+  console.error('Supply a passphrase as the second argument or set CONFIG_PASSPHRASE.');
+  process.exit(1);
 }
 
 uploadConfig(configPath, passphrase);
