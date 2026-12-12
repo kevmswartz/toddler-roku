@@ -40,20 +40,22 @@ npx wrangler login
 npm run deploy
 ```
 
-This replaces whatever the `troku` Worker currently serves. A phone still running the Roku app
-loads its pages from there, so deploy only when you are ready to switch.
+This publishes the `troku-tv` Worker, with its own saved setups. The Roku remote stays on `troku`.
 
-## Build the Android app
+## Build and release the Android app
 
-The app loads the hosted pages from `tvRemoteOrigin` in `android/gradle.properties`.
+The app loads the hosted pages from `tvRemoteOrigin` in `android/gradle.properties`, so page changes
+reach it on deploy. Rebuild it only for native changes.
 
 ```bash
 cd android
-./gradlew assembleDebug testDebugUnitTest
+./gradlew assembleRelease testDebugUnitTest
+apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --out toddler-tv-remote.apk app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
-The APK is in `android/app/build/outputs/apk/debug/`. For a release build, sign it with your own
-key.
+Attach `toddler-tv-remote.apk` to a new GitHub Release. The page's **Android app** button downloads
+it from the latest release of `ANDROID_RELEASE_REPO` (in `.env`). Raise `versionCode` for each
+release. Every release must be signed with the same key, or phones cannot update in place.
 
 ## Pair with a TV
 

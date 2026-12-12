@@ -1,6 +1,6 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "troku",
+	"name": "troku-tv",
 	"main": "worker/index.js",
 	"compatibility_date": "2026-12-10",
 	"assets": {
@@ -11,13 +11,12 @@
 	},
 	"kv_namespaces": [
 		{
-			"binding": "SHORTCUTS",
-			"id": "add76ea6ac744cecb49558295c8c451e"
+			"binding": "SHORTCUTS"
 		}
 	],
 	"ratelimits": [
-		{ "name": "LOAD_LIMIT", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } },
-		{ "name": "SAVE_LIMIT", "namespace_id": "1003", "simple": { "limit": 10, "period": 60 } }
+		{ "name": "LOAD_LIMIT", "namespace_id": "1012", "simple": { "limit": 30, "period": 60 } },
+		{ "name": "SAVE_LIMIT", "namespace_id": "1013", "simple": { "limit": 10, "period": 60 } }
 	],
 	"observability": {
 		"enabled": true,
