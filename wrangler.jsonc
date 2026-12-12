@@ -11,12 +11,27 @@
 	},
 	"kv_namespaces": [
 		{
-			"binding": "SHORTCUTS"
+			"binding": "SHORTCUTS",
+			"id": "cb5dc51779d9447ca5f67581bcf480f7"
 		}
 	],
 	"ratelimits": [
-		{ "name": "LOAD_LIMIT", "namespace_id": "1012", "simple": { "limit": 30, "period": 60 } },
-		{ "name": "SAVE_LIMIT", "namespace_id": "1013", "simple": { "limit": 10, "period": 60 } }
+		{
+			"name": "LOAD_LIMIT",
+			"namespace_id": "1012",
+			"simple": {
+				"limit": 30,
+				"period": 60
+			}
+		},
+		{
+			"name": "SAVE_LIMIT",
+			"namespace_id": "1013",
+			"simple": {
+				"limit": 10,
+				"period": 60
+			}
+		}
 	],
 	"observability": {
 		"enabled": true,
