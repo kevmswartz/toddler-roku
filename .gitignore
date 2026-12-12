@@ -1,37 +1,18 @@
-# Build artifacts
 dist/
-passy.md
+node_modules/
 .env.local
+passy.md
+
 android/.gradle/
 android/.idea/
+android/.kotlin/
 android/local.properties
-android/**/build/
-
-# Tauri generated build output (keep final bundles)
-src-tauri/target/
-!src-tauri/target/release/
-!src-tauri/target/release/bundle/
-!src-tauri/target/release/bundle/**
-
-src-tauri/gen/android/.gradle/
-src-tauri/gen/android/.cxx/
-src-tauri/gen/android/build/
-src-tauri/gen/android/app/build/
-!src-tauri/gen/android/app/build/outputs/
-!src-tauri/gen/android/app/build/outputs/**
-
-# Dependencies
-node_modules/
-
-# Local keystore (ignored by default)
-roku-control.keystore
-
-# Local config overrides
-public/config/app-config.custom.json
-
-# Local Netlify folder
-.netlify
+android/build/
+android/app/build/
+*.keystore
 
 # Cloudflare local state and secrets
 .dev.vars
 .wrangler/
+
+.claude/settings.local.json

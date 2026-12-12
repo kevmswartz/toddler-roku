@@ -6,5 +6,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ToddlerRokuRemote"
+rootProject.name = "ToddlerTvRemote"
 include(":app")

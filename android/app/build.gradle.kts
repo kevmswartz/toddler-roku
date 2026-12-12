@@ -5,27 +5,27 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val remoteOrigin = URI(providers.gradleProperty("rokuRemoteOrigin")
-    .orElse("https://roku-remote.invalid").get())
+val remoteOrigin = URI(providers.gradleProperty("tvRemoteOrigin")
+    .orElse("https://tv-remote.invalid").get())
 require(remoteOrigin.scheme == "https" && remoteOrigin.host != null &&
     remoteOrigin.rawUserInfo == null && remoteOrigin.rawQuery == null &&
     remoteOrigin.rawFragment == null && remoteOrigin.rawPath in listOf("", "/") &&
     (remoteOrigin.port == -1 || remoteOrigin.port in 1..65535)) {
-    "rokuRemoteOrigin must be a single HTTPS origin, such as https://remote.example.com"
+    "tvRemoteOrigin must be a single HTTPS origin, such as https://remote.example.com"
 }
 val origin = "https://${remoteOrigin.host.lowercase()}" +
     if (remoteOrigin.port == -1 || remoteOrigin.port == 443) "" else ":${remoteOrigin.port}"
 
 android {
-    namespace = "com.eli.rokucontrol.hosted"
+    namespace = "com.eli.toddlertv"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.eli.rokucontrol.hosted"
+        applicationId = "com.eli.toddlertv"
         minSdk = 24
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 1
+        versionName = "2.0.0"
         buildConfigField("String", "REMOTE_ORIGIN", "\"$origin\"")
     }
 
@@ -35,4 +35,5 @@ android {
 
 dependencies {
     implementation("androidx.webkit:webkit:1.14.0")
+    testImplementation("junit:junit:4.13.2")
 }

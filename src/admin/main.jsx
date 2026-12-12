@@ -5,23 +5,22 @@ import {
 } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/space-grotesk';
-import '../../rokuClient.js';
 import '../remote/remote.css';
 import './admin.css';
 import { makePassphrase, normalizePassphrase } from '../../shared/passphrase.js';
 import {
-  COMMON_APPS, MAX_SHORTCUTS, missingDefaults, normalizeShortcut, parseYouTubeId, YOUTUBE_APP_ID
+  COMMON_APPS, MAX_SHORTCUTS, missingDefaults, normalizeShortcut, parseYouTubeId
 } from '../../shared/shortcuts.js';
 import { BottomNav } from '../BottomNav.jsx';
-import { BrowserRoku } from '../BrowserRoku.jsx';
 import { getPassphrase, loadConfig, readConfig, saveConfig, setPassphrase, storeConfig } from '../config.js';
 import { ShortcutPicture } from '../ShortcutPicture.jsx';
+import { chooseTv, inApp } from '../tvClient.js';
 import { updateNow } from '../update.js';
 
 function Editor({ shortcut, onSave, onClose }) {
   const dialog = useRef(null);
-  const isVideo = shortcut.appId === YOUTUBE_APP_ID && Boolean(shortcut.contentId);
-  const [kind, setKind] = useState(shortcut.isNew || isVideo ? 'youtube' : 'app');
+  const isVideo = Boolean(parseYouTubeId(shortcut.link));
+  const [kind, setKind] = useState(shortcut.isNew || isVideo ? 'youtube' : 'link');
   const [error, setError] = useState('');
 
   useEffect(() => { dialog.current.showModal(); }, []);
@@ -29,16 +28,15 @@ function Editor({ shortcut, onSave, onClose }) {
   function submit(event) {
     event.preventDefault();
     const form = Object.fromEntries(new FormData(event.currentTarget));
-    const contentId = kind === 'youtube' ? parseYouTubeId(form.link) : form.contentId;
-    if (contentId === null) {
+    const videoId = kind === 'youtube' ? parseYouTubeId(form.video) : null;
+    if (kind === 'youtube' && !videoId) {
       setError('That does not look like a YouTube video link.');
       return;
     }
     try {
       onSave(normalizeShortcut({
         id: shortcut.id, hidden: shortcut.hidden, label: form.label, emoji: form.emoji, image: form.image,
-        appId: kind === 'youtube' ? YOUTUBE_APP_ID : form.appId,
-        contentId, mediaType: kind === 'youtube' ? '' : form.mediaType
+        link: videoId ? `https://www.youtube.com/watch?v=${videoId}` : form.link
       }));
     } catch (failure) {
       setError(failure.message);
@@ -56,24 +54,24 @@ function Editor({ shortcut, onSave, onClose }) {
       <form onSubmit={submit}>
         <div className="segmented" role="group" aria-label="Shortcut type">
           <button type="button" aria-pressed={kind === 'youtube'} onClick={() => setKind('youtube')}>YouTube video</button>
-          <button type="button" aria-pressed={kind === 'app'} onClick={() => setKind('app')}>Roku app</button>
+          <button type="button" aria-pressed={kind === 'link'} onClick={() => setKind('link')}>App or show</button>
         </div>
         <label>Name
           <input name="label" defaultValue={shortcut.label} maxLength={40} required autoFocus />
         </label>
         {kind === 'youtube' ? (
           <label>YouTube link
-            <input name="link" defaultValue={isVideo ? `https://youtu.be/${shortcut.contentId}` : ''}
+            <input key="video" name="video" defaultValue={isVideo ? shortcut.link : ''}
               placeholder="https://youtu.be/…" required />
           </label>
         ) : (
-          <label>Roku app ID
-            <input name="appId" list="common-apps" inputMode="numeric" pattern="[0-9]{1,10}"
-              title="Numbers only" defaultValue={shortcut.appId} required />
+          <label>Link
+            <input key="link" name="link" type="url" list="common-apps" defaultValue={isVideo ? '' : shortcut.link}
+              placeholder="https://…" maxLength={500} required />
             <datalist id="common-apps">
-              {COMMON_APPS.map(({ appId, name }) => <option key={appId} value={appId}>{name}</option>)}
+              {COMMON_APPS.map(({ name, link }) => <option key={link} value={link}>{name}</option>)}
             </datalist>
-            <small>{COMMON_APPS.map(({ appId, name }) => `${name} ${appId}`).join(' · ')}</small>
+            <small>Paste the web address of a show or movie, or pick an app.</small>
           </label>
         )}
         <details>
@@ -84,14 +82,6 @@ function Editor({ shortcut, onSave, onClose }) {
           <label>Picture link
             <input name="image" defaultValue={shortcut.image} placeholder="https://…" maxLength={500} />
           </label>
-          {kind === 'app' && <>
-            <label>Show or movie ID
-              <input name="contentId" defaultValue={isVideo ? '' : shortcut.contentId} maxLength={200} />
-            </label>
-            <label>Media type
-              <input name="mediaType" defaultValue={shortcut.mediaType} placeholder="movie or series" maxLength={20} />
-            </label>
-          </>}
         </details>
         {error && <p className="form-error" role="alert">{error}</p>}
         <button className="primary-button">{shortcut.isNew ? 'Add' : 'Done'}</button>
@@ -180,18 +170,16 @@ function DeviceCard({ onMessage }) {
   return (
     <section className="side-card">
       <h2>This device</h2>
-      {window.rokuClient.usesBrowser && <BrowserRoku onConnected={() => onMessage({ text: 'Connected. Try the remote.' })} />}
       <div className="card-actions">
-        {window.rokuClient.usesNativeBridge && (
-          <button className="soft-button" type="button" onClick={() => run(() => window.rokuClient.chooseRoku())}>
-            <Tv aria-hidden="true" /> Choose Roku
+        {inApp && (
+          <button className="soft-button" type="button" onClick={() => run(async () => { await chooseTv(); })}>
+            <Tv aria-hidden="true" /> Choose TV
           </button>
         )}
         <button className="soft-button" type="button"
           onClick={() => run(async () => await updateNow() ? 'Updating…' : 'You have the latest version.')}>
           <RefreshCw aria-hidden="true" /> Check for updates
         </button>
-        <a className="text-button" href="/classic.html">Classic controls</a>
       </div>
     </section>
   );
@@ -309,7 +297,7 @@ function App() {
           <h1>Shows</h1>
           <button className="primary-button" type="button" onClick={() => setEditing({
             id: crypto.randomUUID(), isNew: true, label: '', emoji: '', image: '',
-            appId: '', contentId: '', mediaType: '', hidden: false
+            link: '', hidden: false
           })}><Plus aria-hidden="true" /> Add</button>
         </div>
         {missing.length > 0 && (

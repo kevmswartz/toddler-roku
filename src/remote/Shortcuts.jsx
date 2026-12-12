@@ -1,5 +1,4 @@
 import React from 'react';
-import { launchPath } from '../../shared/shortcuts.js';
 import { ShortcutPicture } from '../ShortcutPicture.jsx';
 
 export function Shortcuts({ shortcuts, launch, launching }) {
@@ -13,7 +12,7 @@ export function Shortcuts({ shortcuts, launch, launching }) {
           className="shortcut"
           type="button"
           data-sending={launching === shortcut.id}
-          onClick={() => launch(shortcut.id, shortcut.label, launchPath(shortcut))}
+          onClick={() => launch(shortcut)}
         >
           <ShortcutPicture shortcut={shortcut} />
           <span className="shortcut-label">{shortcut.label}</span>

@@ -2,10 +2,10 @@
 import { beforeEach, expect, test } from 'vitest';
 import worker from './index.js';
 import { makePassphrase, normalizePassphrase } from '../shared/passphrase.js';
-import { DEFAULT_SHORTCUTS, launchPath, missingDefaults, normalizeShortcuts, parseYouTubeId } from '../shared/shortcuts.js';
+import { DEFAULT_SHORTCUTS, missingDefaults, normalizeShortcuts, parseYouTubeId } from '../shared/shortcuts.js';
 
 const PHRASE = 'otter moon pickle train daisy';
-const item = { id: 'a', label: 'Bluey', appId: '837', contentId: 'JXOTmWl5t3A' };
+const item = { id: 'a', label: 'Bluey', link: 'https://www.youtube.com/watch?v=JXOTmWl5t3A' };
 let env;
 let store;
 
@@ -57,15 +57,21 @@ test('makes valid passphrases', () => {
 });
 
 test('rejects bad shortcut lists', async () => {
-  for (const shortcuts of [null, [null], [item, item], [{ ...item, appId: '1/../x' }], [{ ...item, image: 'javascript:alert(1)' }]]) {
+  for (const shortcuts of [null, [null], [item, item], [{ ...item, link: 'javascript:alert(1)' }], [{ ...item, image: 'javascript:alert(1)' }]]) {
     expect((await call('PUT', { shortcuts })).status).toBe(400);
   }
 });
 
-test('builds launch paths and reads YouTube links', () => {
-  const [shortcut] = normalizeShortcuts([item]);
-  expect(launchPath(shortcut)).toBe('/launch/837?contentId=JXOTmWl5t3A');
-  expect(launchPath({ appId: '12', contentId: 'a b&c', mediaType: 'movie' })).toBe('/launch/12?contentId=a%20b%26c&mediaType=movie');
+test('turns shortcuts saved for the Roku into links', () => {
+  const roku = [
+    { id: 'a', label: 'Bluey', appId: '837', contentId: 'JXOTmWl5t3A', mediaType: '' },
+    { id: 'b', label: 'Moana', appId: '291097', contentId: 'abc', mediaType: 'movie' }
+  ];
+  expect(normalizeShortcuts(roku).map(({ link }) => link)).toEqual([item.link, 'https://www.disneyplus.com/play/abc']);
+  expect(() => normalizeShortcuts([{ id: 'c', label: 'Unknown app', appId: '999' }])).toThrow('needs a link');
+});
+
+test('reads YouTube links', () => {
   for (const link of ['JXOTmWl5t3A', 'youtu.be/JXOTmWl5t3A?t=3', 'https://m.youtube.com/watch?list=x&v=JXOTmWl5t3A', 'https://www.youtube.com/shorts/JXOTmWl5t3A']) {
     expect(parseYouTubeId(link)).toBe('JXOTmWl5t3A');
   }
@@ -80,7 +86,7 @@ test('finds only the built-in shows a saved list lacks', () => {
   const renamed = { ...DEFAULT_SHORTCUTS[2], id: 'mine', label: 'My name for it' };
   const missing = missingDefaults([item, renamed]);
   expect(missing).not.toContainEqual(DEFAULT_SHORTCUTS[2]);
-  expect(missing.map(({ contentId }) => contentId)).not.toContain(item.contentId);
+  expect(missing.map(({ link }) => link)).not.toContain(item.link);
   expect(missing).toHaveLength(DEFAULT_SHORTCUTS.length - 2);
   expect(missingDefaults(DEFAULT_SHORTCUTS)).toEqual([]);
 });

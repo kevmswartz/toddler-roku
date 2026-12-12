@@ -1,46 +1,30 @@
 {
-  "name": "roku-control",
-  "version": "1.0.0",
-  "description": "Web-based Roku remote control with app launching",
+  "name": "toddler-tv-remote",
+  "version": "2.0.0",
+  "description": "A toddler-friendly remote for Google TV",
   "keywords": [
-    "roku",
-    "remote",
-    "control"
+    "google-tv",
+    "remote"
   ],
   "author": "",
   "license": "MIT",
   "dependencies": {
     "@fontsource-variable/dm-sans": "5.3.1",
     "@fontsource-variable/space-grotesk": "5.3.1",
-    "@netlify/blobs": "^10.3.3",
-    "@tauri-apps/api": "^2.9.0",
-    "canvas-confetti": "^1.9.3",
     "lucide-react": "1.89.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "scripts": {
-    "build": "vite build && node scripts/build.js --include-classic",
-    "build:classic": "node scripts/build.js",
+    "build": "vite build",
     "dev": "vite",
     "dev:api": "npm run build && wrangler dev --ip 127.0.0.1 --port 8787",
     "deploy": "npm run build && wrangler deploy",
-    "sync:netlify": "node -e \"require('fs').copyFileSync('public/editor.html', 'netlify/public/editor.html')\"",
     "test": "vitest",
-    "test:ui": "vitest --ui",
-    "test:run": "vitest run",
-    "tauri": "tauri",
-    "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build",
-    "android:build": "tauri android build"
+    "test:run": "vitest run"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.9.0",
-    "@vitest/ui": "^4.0.8",
-    "esbuild": "^0.27.0",
     "jsdom": "^27.2.0",
-    "tailwindcss": "^3.4.13",
-    "typescript": "^5.4.5",
     "vite": "7.2.2",
     "vitest": "^4.0.8",
     "wrangler": "^4.173.1"

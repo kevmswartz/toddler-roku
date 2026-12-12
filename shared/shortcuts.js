@@ -1,33 +1,29 @@
 // Shortcut rules shared by the remote, the parent page and the Cloudflare Worker.
 
-export const YOUTUBE_APP_ID = '837';
 export const MAX_SHORTCUTS = 100;
 
 export const COMMON_APPS = [
-  { appId: '291097', name: 'Disney+' },
-  { appId: '31440', name: 'Paramount+' },
-  { appId: '837', name: 'YouTube' },
-  { appId: '12', name: 'Netflix' },
-  { appId: '13', name: 'Prime Video' }
+  { name: 'Disney+', link: 'https://www.disneyplus.com' },
+  { name: 'Paramount+', link: 'https://www.paramountplus.com' },
+  { name: 'YouTube', link: 'https://www.youtube.com' },
+  { name: 'Netflix', link: 'https://www.netflix.com/title' },
+  { name: 'Prime Video', link: 'https://app.primevideo.com' }
 ];
 
-const video = (contentId, label) => ({
-  id: `yt-${contentId}`, label, emoji: '🎵', image: '', appId: YOUTUBE_APP_ID, contentId, mediaType: '', hidden: false
-});
-const app = (id, label, emoji, appId, image) => ({
-  id, label, emoji, image, appId, contentId: '', mediaType: '', hidden: false
-});
+const youTubeLink = id => `https://www.youtube.com/watch?v=${id}`;
+const disneyLink = id => `https://www.disneyplus.com/play/${id}`;
 
-const movie = (contentId, label, art) => ({
-  ...app(`disney-${contentId}`, label, '🧚', '291097',
-    `https://disney.images.edge.bamgrid.com/ripcut-delivery/v2/variant/disney/${art}/compose?format=webp&width=500`),
-  contentId, mediaType: 'movie'
+const video = (id, label) => ({
+  id: `yt-${id}`, label, emoji: '🎵', image: '', link: youTubeLink(id), hidden: false
 });
+const app = (id, label, emoji, link, image) => ({ id, label, emoji, image, link, hidden: false });
+const movie = (id, label, art) => app(`disney-${id}`, label, '🧚', disneyLink(id),
+  `https://disney.images.edge.bamgrid.com/ripcut-delivery/v2/variant/disney/${art}/compose?format=webp&width=500`);
 
 // Shown until a parent saves or loads their own list.
 export const DEFAULT_SHORTCUTS = [
-  app('disney', 'Disney+', '🧚', '291097', '/06d8Po5VgMWjpiRU0RpZoul-18.webp'),
-  app('paramount', 'Paramount+', '🌟', '31440', '/f7c0cf5003624d98fbe69b2156453e9c.webp'),
+  app('disney', 'Disney+', '🧚', COMMON_APPS[0].link, '/06d8Po5VgMWjpiRU0RpZoul-18.webp'),
+  app('paramount', 'Paramount+', '🌟', COMMON_APPS[1].link, '/f7c0cf5003624d98fbe69b2156453e9c.webp'),
   video('OBqZDyVlFP8', 'Baby Shark Theme'),
   video('TtX8yVEF0-w', '5 Little Frogs'),
   video('e_04ZrNroTo', 'Wheels on the Bus'),
@@ -108,8 +104,8 @@ export const DEFAULT_SHORTCUTS = [
 // Built-in shows a saved list does not have yet, so it can catch up without losing its own changes.
 export function missingDefaults(list) {
   const ids = new Set(list.map(({ id }) => id));
-  const targets = new Set(list.map(launchPath));
-  return DEFAULT_SHORTCUTS.filter(item => !ids.has(item.id) && !targets.has(launchPath(item)));
+  const targets = new Set(list.map(({ link }) => link));
+  return DEFAULT_SHORTCUTS.filter(item => !ids.has(item.id) && !targets.has(item.link));
 }
 
 export function parseYouTubeId(value) {
@@ -130,17 +126,10 @@ export function parseYouTubeId(value) {
   return /^[\w-]{11}$/.test(id ?? '') ? id : null;
 }
 
-export function launchPath({ appId, contentId, mediaType }) {
-  const params = [];
-  if (contentId) params.push(`contentId=${encodeURIComponent(contentId)}`);
-  if (contentId && mediaType) params.push(`mediaType=${encodeURIComponent(mediaType)}`);
-  return `/launch/${appId}${params.length ? `?${params.join('&')}` : ''}`;
-}
-
-export function shortcutImage({ appId, contentId, image }) {
+export function shortcutImage({ link, image }) {
   if (image) return image;
-  return appId === YOUTUBE_APP_ID && /^[\w-]{11}$/.test(contentId)
-    ? `https://i.ytimg.com/vi/${contentId}/mqdefault.jpg` : '';
+  const id = parseYouTubeId(link);
+  return id ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : '';
 }
 
 function text(value, max) {
@@ -151,21 +140,30 @@ function text(value, max) {
   return trimmed;
 }
 
+// Lists saved by the Roku version name an app number and a title ID instead of a link.
+function linkFromRoku({ appId, contentId }) {
+  const id = encodeURIComponent(contentId ?? '');
+  if (appId === '837') return id ? youTubeLink(id) : 'https://www.youtube.com';
+  if (appId === '291097') return id ? disneyLink(id) : 'https://www.disneyplus.com';
+  if (appId === '31440') return 'https://www.paramountplus.com';
+  if (appId === '12') return id ? `https://www.netflix.com/title/${id}` : 'https://www.netflix.com/title';
+  if (appId === '13') return 'https://app.primevideo.com';
+  return '';
+}
+
 export function normalizeShortcut(item) {
   if (!item || typeof item !== 'object') throw new Error('Invalid shortcut.');
   const shortcut = {
     id: text(item.id, 64), label: text(item.label, 40), emoji: text(item.emoji, 16),
-    image: text(item.image, 500), appId: text(item.appId, 10),
-    contentId: text(item.contentId, 200), mediaType: text(item.mediaType, 20),
+    image: text(item.image, 500), link: text(item.link ?? linkFromRoku(item), 500),
     hidden: item.hidden === true
   };
   if (!/^[\w-]+$/.test(shortcut.id)) throw new Error('A shortcut has an invalid ID.');
   if (!shortcut.label) throw new Error('Every shortcut needs a name.');
-  if (!/^\d+$/.test(shortcut.appId)) throw new Error(`"${shortcut.label}" needs a numeric Roku app ID.`);
+  if (!/^https:\/\/\S+$/.test(shortcut.link)) throw new Error(`"${shortcut.label}" needs a link starting with https://`);
   if (shortcut.image && !/^(https:\/\/|\/(?!\/))/.test(shortcut.image)) {
     throw new Error(`The picture link for "${shortcut.label}" must start with https://`);
   }
-  if (!/^[A-Za-z]*$/.test(shortcut.mediaType)) throw new Error(`"${shortcut.label}" has an invalid media type.`);
   return shortcut;
 }
 

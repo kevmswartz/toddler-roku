@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
 import { Controller } from './Controller.jsx';
-import { SeekBar } from './SeekBar.jsx';
+import { inApp } from '../tvClient.js';
 
 const isOpen = () => location.hash === '#remote';
 
@@ -40,7 +40,7 @@ export function useSheet() {
   return { open, show, hide };
 }
 
-export function RemoteSheet({ open, hide, remote, managed, children }) {
+export function RemoteSheet({ open, hide, remote, children }) {
   const dialog = useRef(null);
   const dragStart = useRef(null);
 
@@ -52,18 +52,12 @@ export function RemoteSheet({ open, hide, remote, managed, children }) {
     } else if (!open) dialog.current.close();
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    const timer = setInterval(remote.poll, 1500);
-    return () => clearInterval(timer);
-  }, [open, remote.poll]);
-
   function dragEnd(event) {
     if (dragStart.current !== null && event.clientY - dragStart.current > 45) hide();
     dragStart.current = null;
   }
 
-  const { playback, refreshing } = remote;
+  const { tv, refreshing } = remote;
   return (
     <dialog ref={dialog} className="remote-sheet" tabIndex={-1} aria-label="Remote"
       onCancel={event => { event.preventDefault(); hide(); }}
@@ -76,10 +70,10 @@ export function RemoteSheet({ open, hide, remote, managed, children }) {
           <span className="sheet-handle" aria-hidden="true" />
           <div className="sheet-status">
             <p aria-live="polite">
-              <strong>{playback?.title || (refreshing ? 'Checking Roku…' : 'Roku remote')}</strong>
-              <small>{playback?.channel || (managed || window.rokuClient.getBrowserIp() ? 'Ready when you are' : 'Hold Parents to connect your Roku')}</small>
+              <strong>{tv?.name || (refreshing ? 'Finding your TV…' : 'TV remote')}</strong>
+              <small>{tv ? 'Ready when you are' : inApp ? 'Hold Parents to choose your TV' : 'Buttons work in the Android app'}</small>
             </p>
-            {managed && <button type="button" className="sheet-button" aria-label="Refresh playback"
+            {inApp && <button type="button" className="sheet-button" aria-label="Check the TV"
               onClick={remote.refresh} disabled={refreshing}>
               <RefreshCw aria-hidden="true" className={refreshing ? 'rotating' : ''} />
             </button>}
@@ -88,10 +82,6 @@ export function RemoteSheet({ open, hide, remote, managed, children }) {
             </button>
           </div>
         </div>
-        {playback?.duration != null && (
-          <SeekBar key={playback.channelId} position={playback.position} duration={playback.duration}
-            target={remote.seekTarget} onSeek={remote.seek} />
-        )}
         <Controller send={remote.send} activeKey={remote.activeKey} />
         {children}
       </div>

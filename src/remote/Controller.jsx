@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FastForward, Home, Info,
-  Play, Power, Rewind, RotateCcw, Undo2, Volume1, Volume2, VolumeX
+  Play, Power, Rewind, Undo2, Volume1, Volume2, VolumeX
 } from 'lucide-react';
 
 function Key({ code, label, icon: Icon, tone = '', visibleLabel, send, activeKey }) {
@@ -26,10 +26,10 @@ export function Controller({ send, activeKey }) {
   );
 
   return (
-    <section className="controller" aria-label="Roku buttons">
+    <section className="controller" aria-label="TV buttons">
       <div className="navigation-keys">
         {key('Back', 'Back', Undo2, 'key-labeled', 'Back')}
-        {key('PowerOff', 'Power off', Power, 'key-power')}
+        {key('Power', 'Power on or off', Power, 'key-power')}
         {key('Home', 'Home', Home, 'key-labeled', 'Home')}
       </div>
 
@@ -42,15 +42,14 @@ export function Controller({ send, activeKey }) {
       </div>
 
       <div className="media-keys" role="group" aria-label="Playback controls">
-        {key('Rev', 'Rewind', Rewind)}
-        {key('Play', 'Play or pause', Play, 'key-play')}
-        {key('Fwd', 'Fast forward', FastForward)}
+        {key('Rewind', 'Rewind', Rewind)}
+        {key('PlayPause', 'Play or pause', Play, 'key-play')}
+        {key('FastForward', 'Fast forward', FastForward)}
       </div>
 
       <div className="secondary-keys">
         <div className="aux-keys" role="group" aria-label="More controls">
-          {key('InstantReplay', 'Replay', RotateCcw)}
-          {key('Info', 'Options', Info)}
+          {key('Menu', 'Options', Info)}
         </div>
         <div className="volume-keys" role="group" aria-label="Volume controls">
           {key('VolumeDown', 'Volume down', Volume1)}

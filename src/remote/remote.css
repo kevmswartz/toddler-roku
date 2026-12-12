@@ -316,7 +316,6 @@ input:focus-visible { outline: 3px solid #8965e0; outline-offset: 1px; }
 .primary-button:disabled { opacity: 0.6; cursor: default; }
 .primary-button svg { width: 18px; height: 18px; }
 form .form-error { margin-top: 12px; color: #a1321b; }
-.browser-roku .primary-button { margin-top: 16px; }
 .form-hint { margin-top: 12px; font-size: 14px; font-weight: 700; }
 
 .bottom-nav {
@@ -421,35 +420,4 @@ form .form-error { margin-top: 12px; color: #a1321b; }
 }
 .sheet-button svg { width: 20px; height: 20px; }
 .sheet-button:disabled { opacity: 0.45; }
-.seek { padding: 0 0 14px; }
-.seek input {
-  display: block;
-  width: 100%;
-  height: 36px;
-  margin: 0;
-  background: none;
-  appearance: none;
-  touch-action: none;
-  cursor: pointer;
-}
-.seek input::-webkit-slider-runnable-track {
-  height: 10px;
-  border-radius: 9px;
-  background: linear-gradient(90deg, #b795ff var(--done), #4c3e5a var(--done));
-}
-.seek input::-webkit-slider-thumb {
-  width: 28px;
-  height: 28px;
-  margin-top: -9px;
-  border: 0;
-  border-radius: 50%;
-  background: #f1e6ff;
-  box-shadow: 0 2px 8px #0007;
-  appearance: none;
-}
-.seek input::-moz-range-track { height: 10px; border-radius: 9px; background: linear-gradient(90deg, #b795ff var(--done), #4c3e5a var(--done)); }
-.seek input::-moz-range-thumb { width: 28px; height: 28px; border: 0; border-radius: 50%; background: #f1e6ff; }
-.seek input:focus-visible { outline: 3px solid #d5bcff; outline-offset: 2px; border-radius: 12px; }
-.seek[data-moving="true"] input { opacity: 0.65; }
-.seek-times { display: flex; justify-content: space-between; color: #c3b6d3; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .remote-sheet .feedback { top: calc(18px + env(safe-area-inset-top)); bottom: auto; }
