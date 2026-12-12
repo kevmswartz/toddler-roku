@@ -37,6 +37,12 @@ class TvProtocolTest {
             TvPairing.pairingSecret(client, server, "%02x0000".format(it))
         }
         assertEquals(1, matches.size)
+        // Worked out with a separate script whose pairing a real TV accepted.
+        val secret = TvPairing.pairingSecret(client, server, "e11234")!!
+        assertEquals(
+            "e13bdf7fb453c63e14d3a9691f4994b047e068e72220e1eba857ea4afe728488",
+            secret.joinToString("") { "%02x".format(it) }
+        )
     }
 
     // Set TV_HOST and TV_P12 (an already paired certificate, password "test") to check a real TV.
