@@ -300,6 +300,7 @@ input {
 }
 input:focus-visible { outline: 3px solid #8965e0; outline-offset: 1px; }
 .primary-button {
+  text-decoration: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;

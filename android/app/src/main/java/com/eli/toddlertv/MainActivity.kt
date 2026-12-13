@@ -89,6 +89,8 @@ class MainActivity : Activity() {
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            // Tells the page which app version is installed, so it can offer a newer one.
+            userAgentString = "$userAgentString TrokuApp/${BuildConfig.VERSION_CODE}"
         }
         // Needed for the page's confirm dialogs.
         webView.webChromeClient = WebChromeClient()

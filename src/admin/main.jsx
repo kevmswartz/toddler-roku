@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowDown, ArrowUp, CloudDownload, CloudUpload, Dices, Eye, EyeOff, Pencil, Plus, RefreshCw, Trash2, Tv, X
+  ArrowDown, ArrowDownToLine, ArrowUp, CloudDownload, CloudUpload, Dices, Eye, EyeOff, Pencil, Plus, RefreshCw, Trash2, Tv, X
 } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/space-grotesk';
@@ -15,7 +15,7 @@ import { BottomNav } from '../BottomNav.jsx';
 import { getPassphrase, loadConfig, readConfig, saveConfig, setPassphrase, storeConfig } from '../config.js';
 import { ShortcutPicture } from '../ShortcutPicture.jsx';
 import { chooseTv, inApp } from '../tvClient.js';
-import { updateNow } from '../update.js';
+import { apkUrl, newerApp, updateNow } from '../update.js';
 
 function Editor({ shortcut, onSave, onClose }) {
   const dialog = useRef(null);
@@ -181,6 +181,8 @@ function ConnectedCard({ phrase, busy, onLoad, onSave, onForget }) {
 }
 
 function DeviceCard({ onMessage }) {
+  const [appUpdate, setAppUpdate] = useState(null);
+  useEffect(() => { newerApp().then(setAppUpdate, () => {}); }, []);
   async function run(action) {
     try {
       const text = await action();
@@ -199,9 +201,17 @@ function DeviceCard({ onMessage }) {
           </button>
         )}
         <button className="soft-button" type="button"
-          onClick={() => run(async () => await updateNow() ? 'Updating…' : 'You have the latest version.')}>
+          onClick={() => run(async () => {
+            if (await updateNow()) return 'Updating…';
+            const app = await newerApp();
+            setAppUpdate(app);
+            return app ? `Android app ${app} is ready. Tap Get app ${app}, then open the download to install it.` : 'You have the latest version.';
+          })}>
           <RefreshCw aria-hidden="true" /> Check for updates
         </button>
+        {appUpdate && (
+          <a className="primary-button" href={apkUrl}><ArrowDownToLine aria-hidden="true" /> Get app {appUpdate}</a>
+        )}
       </div>
     </section>
   );
