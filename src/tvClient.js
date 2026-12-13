@@ -38,5 +38,11 @@ function ask(command, params) {
 
 export const getStatus = async () => JSON.parse(await ask('getStatus'));
 export const press = key => ask('keypress', { key });
-export const openLink = link => ask('launch', { link });
+export const openLink = (link, start = 0) => ask('launch', start > 0 ? { link, startMs: start * 1000 } : { link });
 export const chooseTv = () => ask('chooseTv');
+
+// Playback comes from Toddler TV Helper on the TV (android/tvhelper), when it is set up.
+export const getNowPlaying = async () => JSON.parse(await ask('nowPlaying'));
+export const seek = ms => ask('seek', { ms: Math.max(0, Math.round(ms)) });
+export const pairHelper = () => ask('pairHelper');
+export const setPlaying = playing => ask(playing ? 'play' : 'pause');

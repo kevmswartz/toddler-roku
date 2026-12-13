@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowDown, ArrowDownToLine, ArrowUp, CloudDownload, CloudUpload, Dices, Eye, EyeOff, Pencil, Plus, RefreshCw, Trash2, Tv, X
+  ArrowDown, ArrowDownToLine, ArrowUp, CloudDownload, CloudUpload, Dices, Eye, EyeOff, Pencil, Play, Plus, RefreshCw, Trash2, Tv, X
 } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/space-grotesk';
@@ -9,12 +9,13 @@ import '../remote/remote.css';
 import './admin.css';
 import { makePassphrase, normalizePassphrase } from '../../shared/passphrase.js';
 import {
-  COMMON_APPS, MAX_SHORTCUTS, missingDefaults, normalizeShortcut, parsePlexLink, parseYouTubeId, plexLink
+  COMMON_APPS, MAX_SHORTCUTS, formatStartTime, missingDefaults, normalizeShortcut, parsePlexLink, parseStartTime,
+  parseYouTubeId, plexLink
 } from '../../shared/shortcuts.js';
 import { BottomNav } from '../BottomNav.jsx';
 import { getPassphrase, loadConfig, readConfig, saveConfig, setPassphrase, storeConfig } from '../config.js';
 import { ShortcutPicture } from '../ShortcutPicture.jsx';
-import { chooseTv, inApp } from '../tvClient.js';
+import { chooseTv, inApp, pairHelper } from '../tvClient.js';
 import { apkUrl, newerApp, updateNow } from '../update.js';
 
 function Editor({ shortcut, onSave, onClose }) {
@@ -35,6 +36,11 @@ function Editor({ shortcut, onSave, onClose }) {
       return;
     }
     let link = videoId ? `https://www.youtube.com/watch?v=${videoId}` : form.link;
+    let start = parseStartTime(form.start);
+    if (start === null) {
+      setError('Write the start time like 1:05:30 or 12:30, or leave it blank for the beginning.');
+      return;
+    }
     if (kind === 'plex') {
       const title = parsePlexLink(form.plex);
       if (!title) {
@@ -45,7 +51,7 @@ function Editor({ shortcut, onSave, onClose }) {
     }
     try {
       onSave(normalizeShortcut({
-        id: shortcut.id, hidden: shortcut.hidden, label: form.label, emoji: form.emoji, image: form.image, link
+        id: shortcut.id, hidden: shortcut.hidden, label: form.label, emoji: form.emoji, image: form.image, link, start
       }));
     } catch (failure) {
       setError(failure.message);
@@ -96,6 +102,14 @@ function Editor({ shortcut, onSave, onClose }) {
             <small>Paste the web address of a show or movie, or pick an app.</small>
           </label>
         )}
+        <label>Start at
+          <input key={`start-${kind}`} name="start" placeholder="Beginning" maxLength={9}
+            defaultValue={formatStartTime(shortcut.start)} />
+          <small>
+            Like 1:05:30 or 12:30. Leave blank to start at the beginning. Needs Toddler TV Helper on the TV.
+            {kind === 'plex' && ' With the helper, Plex starts here instead of where it was left, and the remote presses play.'}
+          </small>
+        </label>
         <details>
           <summary>More options</summary>
           <label>Emoji, if there is no picture
@@ -198,6 +212,11 @@ function DeviceCard({ onMessage }) {
         {inApp && (
           <button className="soft-button" type="button" onClick={() => run(async () => { await chooseTv(); })}>
             <Tv aria-hidden="true" /> Choose TV
+          </button>
+        )}
+        {inApp && (
+          <button className="soft-button" type="button" onClick={() => run(async () => { await pairHelper(); })}>
+            <Play aria-hidden="true" /> Connect TV helper
           </button>
         )}
         <button className="soft-button" type="button"

@@ -9,6 +9,7 @@ android/.kotlin/
 android/local.properties
 android/build/
 android/app/build/
+android/tvhelper/build/
 *.keystore
 
 # Cloudflare local state and secrets

@@ -8,6 +8,8 @@ import org.json.JSONObject
 import java.io.IOException
 import java.security.cert.Certificate
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.FutureTask
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -16,11 +18,18 @@ import java.util.concurrent.TimeUnit
 internal class TvBridge(
     private val settings: SharedPreferences,
     private val postToUi: (Runnable) -> Unit,
-    private val chooseTv: () -> Unit
+    private val chooseTv: () -> Unit,
+    private val pairHelper: () -> Unit
 ) {
     private val executor = ThreadPoolExecutor(
         1, 1, 0, TimeUnit.SECONDS, ArrayBlockingQueue(8)
     )
+    // The TV helper has its own line, so a slow answer about playback never holds up a button.
+    private val helperExecutor = ThreadPoolExecutor(
+        1, 1, 0, TimeUnit.SECONDS, ArrayBlockingQueue(2)
+    )
+    // Each launch bumps this, so pressing play for an earlier Plex title stops.
+    private val launches = AtomicInteger()
     // Only touched on the executor's thread.
     private var session: TvSession? = null
     private var sessionHost = ""
@@ -34,6 +43,22 @@ internal class TvBridge(
         }
         val id = request.opt("id") as? String ?: return
         if (id.isBlank() || id.length > 64) return
+
+        when (request.opt("command")) {
+            "pairHelper" -> {
+                pairHelper()
+                send(reply, id)
+                return
+            }
+            "nowPlaying" -> return askHelper(reply, id, "now", 0)
+            "seek" -> {
+                val ms = milliseconds(request.opt("ms")) ?: return send(reply, id, error = "Unsupported TV command or key.")
+                return askHelper(reply, id, "seek", ms)
+            }
+            "play", "pause" -> return askHelper(reply, id, request.getString("command"), 0)
+        }
+        val startMs = milliseconds(request.opt("startMs")) ?: 0L
+        val isPlex = request.opt("command") == "launch" && (request.opt("link") as? String)?.let(plexLink::matches) == true
 
         val action: (TvSession) -> Unit = when (request.opt("command")) {
             "chooseTv" -> {
@@ -69,7 +94,19 @@ internal class TvBridge(
                         val refused = tv.lastError?.takeIf { it.at >= sentAt }
                         if (refused != null) throw LinkRefusedException()
                     }
-                    val result = status(tv, settings.getString(NAME_KEY, null) ?: host)
+                    var result = status(tv, settings.getString(NAME_KEY, null) ?: host)
+                    if (request.opt("command") == "launch") {
+                        val launch = launches.incrementAndGet()
+                        val helperCode = settings.getString(HELPER_CODE_KEY, null)
+                        if (isPlex && helperCode != null) {
+                            // Plex opens the title's page and resumes where it was left. The helper
+                            // moves it to the saved time, or the beginning, once it plays.
+                            result = startLater(host, startMs, result)
+                            pressPlayInPlex(host, paired, helperCode, launch)
+                        } else if (startMs > 0) {
+                            result = startLater(host, startMs, result)
+                        }
+                    }
                     postToUi(Runnable { send(reply, id, result = result) })
                 } catch (error: LinkRefusedException) {
                     postToUi(Runnable { send(reply, id, error = error.message) })
@@ -83,6 +120,96 @@ internal class TvBridge(
         } catch (_: RejectedExecutionException) {
             send(reply, id, error = "The remote is busy. Try again.")
         }
+    }
+
+    /**
+     * Plex shows its profile picker or the title's page; neither plays by itself. Press OK until
+     * the helper says Plex is playing: once past the profile picker if it shows, once on Resume.
+     */
+    private fun pressPlayInPlex(host: String, paired: String, code: String, launch: Int) {
+        Thread({
+            for (attempt in 1..PLEX_PRESSES) {
+                try {
+                    Thread.sleep(if (attempt == 1) PLEX_FIRST_WAIT_MS else PLEX_NEXT_WAIT_MS)
+                    if (launches.get() != launch) return@Thread
+                    val now = HelperClient.call(host, code, "now")
+                    if (now.optString("app") == PLEX_APP && now.optString("state") in setOf("playing", "loading")) return@Thread
+                    val press = FutureTask {
+                        val tv = run(host, paired) { }
+                        // Only while Plex is in front, so a press never lands in another app.
+                        if (launches.get() == launch && (tv.currentApp ?: PLEX_APP) == PLEX_APP) tv.press(SELECT_KEY)
+                    }
+                    executor.execute(press)
+                    press.get(5, TimeUnit.SECONDS)
+                } catch (_: InterruptedException) {
+                    return@Thread
+                } catch (_: Exception) {
+                    return@Thread // The TV or helper stopped answering; leave the rest to the person.
+                }
+            }
+        }, "plex-play").apply { isDaemon = true }.start()
+    }
+
+    /** Asks the helper to move the title the TV is opening to [ms] once it plays. */
+    private fun startLater(host: String, ms: Long, status: String): String {
+        val code = settings.getString(HELPER_CODE_KEY, null)
+        val skipped = if (code == null) {
+            "Set up the TV helper to start at the saved time."
+        } else try {
+            HelperClient.call(host, code, "startAt", ms)
+            null
+        } catch (error: IOException) {
+            error.message
+        }
+        return if (skipped == null) status else JSONObject(status).put("startSkipped", skipped).toString()
+    }
+
+    private fun askHelper(reply: JavaScriptReplyProxy, id: String, command: String, ms: Long) {
+        val host = settings.getString(HOST_KEY, null)
+        val code = settings.getString(HELPER_CODE_KEY, null)
+        if (command == "now" && (host == null || code == null)) {
+            // Not an error: the remote just has nothing to show about playback.
+            send(reply, id, result = JSONObject().put("available", false).put("reason", "setup").toString())
+            return
+        }
+        if (host == null || code == null) {
+            send(reply, id, error = "Set up the TV helper: hold Parents, then tap Connect TV helper.")
+            return
+        }
+        try {
+            helperExecutor.execute {
+                val (result, error) = try {
+                    val answer = HelperClient.call(host, code, command, ms)
+                    (if (command == "now") playing(answer) else "") to null
+                } catch (failure: HelperClient.HelperException) {
+                    if (command == "now") {
+                        JSONObject().put("available", false).put("reason", failure.reason)
+                            .put("message", failure.message).toString() to null
+                    } else "" to failure.message
+                } catch (_: IOException) {
+                    if (command == "now") {
+                        JSONObject().put("available", false).put("reason", "missing").toString() to null
+                    } else "" to "Could not reach the TV helper. Check that the TV is on."
+                }
+                postToUi(Runnable { send(reply, id, result = result, error = error) })
+            }
+        } catch (_: RejectedExecutionException) {
+            send(reply, id, error = "The remote is busy. Try again.")
+        }
+    }
+
+    // Only the fields the page shows, checked, whatever the helper sent.
+    private fun playing(answer: JSONObject): String {
+        val shown = JSONObject().put("available", true)
+        val state = answer.optString("state")
+        shown.put("state", if (state in setOf("playing", "paused", "loading", "seeking", "stopped")) state else "none")
+        answer.optString("app").takeIf { packageName.matches(it) }?.let { shown.put("app", it) }
+        answer.optString("title").takeIf { it.isNotBlank() }?.let { shown.put("title", it.take(200)) }
+        answer.optString("subtitle").takeIf { it.isNotBlank() }?.let { shown.put("subtitle", it.take(200)) }
+        milliseconds(answer.opt("positionMs"))?.let { shown.put("positionMs", it) }
+        milliseconds(answer.opt("durationMs"))?.let { shown.put("durationMs", it) }
+        shown.put("canSeek", answer.optBoolean("canSeek"))
+        return shown.toString()
     }
 
     private fun status(tv: TvSession, name: String): String {
@@ -130,6 +257,7 @@ internal class TvBridge(
 
     fun close() {
         executor.shutdownNow()
+        helperExecutor.shutdownNow()
         session?.close()
     }
 
@@ -143,7 +271,23 @@ internal class TvBridge(
         const val HOST_KEY = "tv_host"
         const val NAME_KEY = "tv_name"
         const val CERTIFICATE_KEY = "tv_certificate"
+        const val HELPER_CODE_KEY = "helper_code"
+        private const val MAX_MS = 48L * 60 * 60 * 1000
+        private val packageName = Regex("[A-Za-z][\\w.]{0,150}")
+
+        /** A whole number of milliseconds from the page or the helper, up to two days. */
+        fun milliseconds(value: Any?): Long? {
+            val number = (value as? Number)?.toDouble() ?: return null
+            if (number.isNaN() || number < 0 || number > MAX_MS || number != Math.floor(number)) return null
+            return number.toLong()
+        }
         private const val LINK_ANSWER_WAIT_MS = 1200L
+        private const val PLEX_APP = "com.plexapp.android"
+        private const val SELECT_KEY = 23
+        private const val PLEX_PRESSES = 3
+        // Measured on an onn 4K Pro: Plex's page is ready 6 to 11 seconds after a cold start.
+        private const val PLEX_FIRST_WAIT_MS = 9_000L
+        private const val PLEX_NEXT_WAIT_MS = 7_000L
         private const val FRESH_STATUS_WAIT_MS = 400L
 
         // Android key codes.

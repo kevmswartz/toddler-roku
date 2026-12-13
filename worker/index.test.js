@@ -3,7 +3,8 @@ import { beforeEach, expect, test } from 'vitest';
 import worker from './index.js';
 import { makePassphrase, normalizePassphrase } from '../shared/passphrase.js';
 import {
-  DEFAULT_SHORTCUTS, isTvLink, missingDefaults, normalizeShortcuts, parsePlexLink, parseYouTubeId, plexLink
+  DEFAULT_SHORTCUTS, formatStartTime, isTvLink, missingDefaults, normalizeShortcuts, parsePlexLink, parseStartTime,
+  parseYouTubeId, plexLink
 } from '../shared/shortcuts.js';
 
 const PHRASE = 'otter moon pickle train daisy';
@@ -104,4 +105,18 @@ test('builds Plex links that open a title, and updates the old kind', () => {
   expect(isTvLink('plex://anything')).toBe(false);
   const old = `plex://server://${server}/com.plexapp.plugins.library/library/metadata/12345?viewOffset=3723000&autoPlay=1`;
   expect(normalizeShortcuts([{ id: 'p', label: 'Movie', link: old }])[0].link).toBe(link);
+});
+
+test('keeps a start time for any link', () => {
+  const [video, plex] = normalizeShortcuts([
+    { id: 'v', label: 'Bluey', link: 'https://www.youtube.com/watch?v=JXOTmWl5t3A', start: 95 },
+    { id: 'p', label: 'Movie', link: plexLink('0123456789abcdef0123456789abcdef01234567', '1'), start: 95 }
+  ]);
+  expect(video.start).toBe(95);
+  expect(plex.start).toBe(95);
+  expect(parseStartTime('1:02:03')).toBe(3723);
+  expect(formatStartTime(3723)).toBe('1:02:03');
+  expect(normalizeShortcuts([{ ...item, start: 0 }])[0]).not.toHaveProperty('start');
+  expect(() => normalizeShortcuts([{ ...item, start: 1.5 }])).toThrow('start time');
+  expect(() => normalizeShortcuts([{ ...item, start: '95' }])).toThrow('start time');
 });

@@ -160,6 +160,23 @@ function currentPlexLink(link) {
   return old ? plexLink(old[1], old[2]) : link;
 }
 
+/** "1:02:03", "12:30" or "95" to seconds. Blank is the beginning. Null when unreadable. */
+export function parseStartTime(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return 0;
+  if (!/^\d{1,3}(:[0-5]?\d){0,2}$/.test(text)) return null;
+  return text.split(':').reduce((total, part) => total * 60 + Number(part), 0);
+}
+
+export function formatStartTime(seconds) {
+  if (!seconds) return '';
+  const parts = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
+  const [hours, ...rest] = parts;
+  return (hours ? [hours, ...rest.map(n => String(n).padStart(2, '0'))] : [rest[0], String(rest[1]).padStart(2, '0')]).join(':');
+}
+
+const MAX_START = 48 * 60 * 60;
+
 export const isTvLink = link => /^https:\/\/\S+$/.test(link) || PLEX_LINK.test(link);
 
 export function shortcutImage({ link, image }) {
@@ -200,6 +217,12 @@ export function normalizeShortcut(item) {
   if (shortcut.image && !/^(https:\/\/|\/(?!\/))/.test(shortcut.image)) {
     throw new Error(`The picture link for "${shortcut.label}" must start with https://`);
   }
+  // Seconds into the title. Toddler TV Helper on the TV moves playback there once it starts.
+  const start = item.start ?? 0;
+  if (!Number.isInteger(start) || start < 0 || start > MAX_START) {
+    throw new Error(`The start time for "${shortcut.label}" is not one the remote can use.`);
+  }
+  if (start > 0) shortcut.start = start;
   return shortcut;
 }
 

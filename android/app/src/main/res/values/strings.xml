@@ -22,4 +22,11 @@
     <string name="try_again">Try again</string>
     <string name="webview_update">Update Android System WebView or Chrome, then reopen the app.</string>
     <string name="browser_unavailable">No browser is available for this link.</string>
+    <string name="helper_code">Enter the TV helper code</string>
+    <string name="helper_help">Open Toddler TV Helper on the TV. It shows a ten-character code.</string>
+    <string name="helper_code_hint">ABCD-EFGH-JK</string>
+    <string name="helper_code_shape">Ten letters and numbers, as the TV shows them.</string>
+    <string name="helper_needs_tv">Choose the TV first.</string>
+    <string name="helper_failed">Could not reach the TV helper.</string>
+    <string name="helper_connected">The TV helper is connected.</string>
 </resources>
