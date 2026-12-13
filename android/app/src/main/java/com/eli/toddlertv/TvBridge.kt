@@ -254,8 +254,7 @@ internal class TvBridge(
         // title links. Keep the Plex pattern in step with PLEX_LINK in shared/shortcuts.js.
         private val youTubeLink = Regex("vnd\\.youtube://[\\w-]{11}")
         private val plexLink = Regex(
-            "plex://server://[0-9a-f]{20,64}/com\\.plexapp\\.plugins\\.library/library/metadata/\\d{1,10}" +
-                "\\?viewOffset=\\d{1,10}&autoPlay=1"
+            "plex://libraries/[0-9a-f]{20,64}/unmatched/(tv/)?%2Flibrary%2Fmetadata%2F\\d{1,10}"
         )
 
         fun isLink(value: String): Boolean =

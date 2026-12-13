@@ -83,8 +83,8 @@ Set it up once:
 5. On the phone, hold **Parents**, tap **Connect TV helper** and type the code.
 
 The remote then shows the title, play or pause, and a seek bar when an app allows seeking. A
-shortcut's **Start at** time works for any app that publishes a seekable media session; Plex links
-carry their own start time and don't need the helper.
+shortcut's **Start at** time works for any app that publishes a seekable media session. Plex opens
+the title's page, so the helper waits up to three minutes for someone to press play.
 
 ## Pair with a TV
 

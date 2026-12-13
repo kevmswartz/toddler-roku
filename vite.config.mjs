@@ -1,5 +1,15 @@
 import { defineConfig, loadEnv } from 'vite';
+import { readFileSync } from 'node:fs';
 import androidReleaseUrl from './scripts/android-release.cjs';
+
+// The phone app's version, so pages can tell an older installed app that a new one is out.
+function androidVersion() {
+    const gradle = readFileSync('android/app/build.gradle.kts', 'utf8');
+    const code = Number(/versionCode = (\d+)/.exec(gradle)?.[1]);
+    const name = /versionName = "([^"]+)"/.exec(gradle)?.[1];
+    if (!code || !name) throw new Error('Could not read the app version from android/app/build.gradle.kts.');
+    return { code, name };
+}
 
 export default defineConfig(({ mode, command }) => {
     const { ANDROID_RELEASE_REPO } = loadEnv(mode, process.cwd(), '');
@@ -7,13 +17,16 @@ export default defineConfig(({ mode, command }) => {
     const buildId = command === 'build' ? Date.now().toString(36) : 'dev';
 
     return {
-        define: { __BUILD_ID__: JSON.stringify(buildId) },
+        define: {
+            __BUILD_ID__: JSON.stringify(buildId),
+            __APK_URL__: JSON.stringify(androidReleaseUrl(ANDROID_RELEASE_REPO))
+        },
         build: { rollupOptions: { input: ['index.html', 'admin.html'] } },
         plugins: [{
             // Open copies of the app compare this with their own build and reload when it changes.
             name: 'troku-version',
             generateBundle() {
-                this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build: buildId }) });
+                this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build: buildId, app: androidVersion() }) });
             }
         }, {
             name: 'troku-apk-download',

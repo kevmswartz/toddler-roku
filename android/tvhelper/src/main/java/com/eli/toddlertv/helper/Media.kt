@@ -61,7 +61,7 @@ internal class Media(context: Context) {
 
     /**
      * The phone has just asked the TV to open a title. Wait for it to start playing, then move it to
-     * [ms]. Gives up after a minute, or when a newer request comes.
+     * [ms]. Gives up after three minutes (Plex waits for someone to press play), or when a newer request comes.
      */
     fun startAt(ms: Long) {
         val request = startRequests.incrementAndGet()
@@ -115,6 +115,6 @@ internal class Media(context: Context) {
     }
 
     private companion object {
-        const val START_WAIT_MS = 60_000L
+        const val START_WAIT_MS = 180_000L
     }
 }

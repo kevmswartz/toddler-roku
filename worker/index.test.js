@@ -94,28 +94,28 @@ test('finds only the built-in shows a saved list lacks', () => {
   expect(missingDefaults(DEFAULT_SHORTCUTS)).toEqual([]);
 });
 
-test('builds Plex links that start at a set time', () => {
+test('builds Plex links that open a title, and updates the old kind', () => {
   const server = '0123456789abcdef0123456789abcdef01234567';
   const web = `https://app.plex.tv/desktop/#!/server/${server}/details?key=%2Flibrary%2Fmetadata%2F12345`;
-  expect(parsePlexLink(web)).toEqual({ server, item: '12345', startSeconds: 0 });
-  const link = plexLink(server, '12345', parseStartTime('1:02:03'));
-  expect(link).toBe(`plex://server://${server}/com.plexapp.plugins.library/library/metadata/12345?viewOffset=3723000&autoPlay=1`);
+  expect(parsePlexLink(web)).toEqual({ server, item: '12345', isShow: false });
+  const link = plexLink(server, '12345');
+  expect(link).toBe(`plex://libraries/${server}/unmatched/%2Flibrary%2Fmetadata%2F12345`);
+  expect(parsePlexLink(plexLink(server, '12345', true)).isShow).toBe(true);
   expect(isTvLink(link)).toBe(true);
-  expect(parsePlexLink(link).startSeconds).toBe(3723);
-  expect(formatStartTime(3723)).toBe('1:02:03');
-  expect(parseStartTime('')).toBe(0);
-  expect(parseStartTime('later')).toBe(null);
   expect(isTvLink('plex://anything')).toBe(false);
-  expect(normalizeShortcuts([{ id: 'p', label: 'Movie', link }])[0].link).toBe(link);
+  const old = `plex://server://${server}/com.plexapp.plugins.library/library/metadata/12345?viewOffset=3723000&autoPlay=1`;
+  expect(normalizeShortcuts([{ id: 'p', label: 'Movie', link: old }])[0].link).toBe(link);
 });
 
-test('keeps a start time for other links but not for Plex', () => {
+test('keeps a start time for any link', () => {
   const [video, plex] = normalizeShortcuts([
     { id: 'v', label: 'Bluey', link: 'https://www.youtube.com/watch?v=JXOTmWl5t3A', start: 95 },
-    { id: 'p', label: 'Movie', link: plexLink('0123456789abcdef0123456789abcdef01234567', '1', 60), start: 95 }
+    { id: 'p', label: 'Movie', link: plexLink('0123456789abcdef0123456789abcdef01234567', '1'), start: 95 }
   ]);
   expect(video.start).toBe(95);
-  expect(plex.start).toBeUndefined();
+  expect(plex.start).toBe(95);
+  expect(parseStartTime('1:02:03')).toBe(3723);
+  expect(formatStartTime(3723)).toBe('1:02:03');
   expect(normalizeShortcuts([{ ...item, start: 0 }])[0]).not.toHaveProperty('start');
   expect(() => normalizeShortcuts([{ ...item, start: 1.5 }])).toThrow('start time');
   expect(() => normalizeShortcuts([{ ...item, start: '95' }])).toThrow('start time');

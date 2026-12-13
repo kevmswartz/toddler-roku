@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowDown, ArrowUp, CloudDownload, CloudUpload, Dices, Eye, EyeOff, Pencil, Play, Plus, RefreshCw, Trash2, Tv, X
+  ArrowDown, ArrowDownToLine, ArrowUp, CloudDownload, CloudUpload, Dices, Eye, EyeOff, Pencil, Play, Plus, RefreshCw, Trash2, Tv, X
 } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/space-grotesk';
@@ -16,7 +16,7 @@ import { BottomNav } from '../BottomNav.jsx';
 import { getPassphrase, loadConfig, readConfig, saveConfig, setPassphrase, storeConfig } from '../config.js';
 import { ShortcutPicture } from '../ShortcutPicture.jsx';
 import { chooseTv, inApp, pairHelper } from '../tvClient.js';
-import { updateNow } from '../update.js';
+import { apkUrl, newerApp, updateNow } from '../update.js';
 
 function Editor({ shortcut, onSave, onClose }) {
   const dialog = useRef(null);
@@ -44,11 +44,10 @@ function Editor({ shortcut, onSave, onClose }) {
     if (kind === 'plex') {
       const title = parsePlexLink(form.plex);
       if (!title) {
-        setError('Open the movie or episode in Plex on the web and paste the whole address.');
+        setError('Open the movie or show in Plex on the web and paste the whole address.');
         return;
       }
-      link = plexLink(title.server, title.item, start);
-      start = 0; // The Plex link carries it.
+      link = plexLink(title.server, title.item, form.show === 'on');
     }
     try {
       onSave(normalizeShortcut({
@@ -81,7 +80,11 @@ function Editor({ shortcut, onSave, onClose }) {
             <label>Plex link
               <input key="plex" name="plex" defaultValue={plex ? shortcut.link : ''}
                 placeholder="https://app.plex.tv/desktop/#!/server/…" maxLength={500} required />
-              <small>Open the movie or episode at app.plex.tv and copy the address.</small>
+              <small>Open the movie or show at app.plex.tv and copy the address. On the TV it opens that page; press play there.</small>
+            </label>
+            <label className="check">
+              <input key="show" name="show" type="checkbox" defaultChecked={plex?.isShow} />
+              This is a TV show
             </label>
           </>
         ) : kind === 'youtube' ? (
@@ -101,10 +104,10 @@ function Editor({ shortcut, onSave, onClose }) {
         )}
         <label>Start at
           <input key={`start-${kind}`} name="start" placeholder="Beginning" maxLength={9}
-            defaultValue={formatStartTime(plex ? plex.startSeconds : shortcut.start)} />
+            defaultValue={formatStartTime(shortcut.start)} />
           <small>
-            Like 1:05:30 or 12:30. Leave blank to start at the beginning.
-            {kind !== 'plex' && ' Needs Toddler TV Helper on the TV.'}
+            Like 1:05:30 or 12:30. Leave blank to start at the beginning. Needs Toddler TV Helper on the TV.
+            {kind === 'plex' && ' Press play in Plex within three minutes.'}
           </small>
         </label>
         <details>
@@ -192,6 +195,8 @@ function ConnectedCard({ phrase, busy, onLoad, onSave, onForget }) {
 }
 
 function DeviceCard({ onMessage }) {
+  const [appUpdate, setAppUpdate] = useState(null);
+  useEffect(() => { newerApp().then(setAppUpdate, () => {}); }, []);
   async function run(action) {
     try {
       const text = await action();
@@ -215,9 +220,17 @@ function DeviceCard({ onMessage }) {
           </button>
         )}
         <button className="soft-button" type="button"
-          onClick={() => run(async () => await updateNow() ? 'Updating…' : 'You have the latest version.')}>
+          onClick={() => run(async () => {
+            if (await updateNow()) return 'Updating…';
+            const app = await newerApp();
+            setAppUpdate(app);
+            return app ? `Android app ${app} is ready. Tap Get app ${app}, then open the download to install it.` : 'You have the latest version.';
+          })}>
           <RefreshCw aria-hidden="true" /> Check for updates
         </button>
+        {appUpdate && (
+          <a className="primary-button" href={apkUrl}><ArrowDownToLine aria-hidden="true" /> Get app {appUpdate}</a>
+        )}
       </div>
     </section>
   );
