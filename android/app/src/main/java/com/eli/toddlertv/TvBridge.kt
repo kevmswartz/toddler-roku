@@ -44,6 +44,10 @@ internal class TvBridge(
         val id = request.opt("id") as? String ?: return
         if (id.isBlank() || id.length > 64) return
 
+        // The name to choose on an app's profile picker, if the parent set one, and that app.
+        val profile = (request.opt("profile") as? String)?.trim()?.takeIf { it.length <= 60 && '|' !in it }.orEmpty()
+        val profileApp = (request.opt("app") as? String)?.takeIf { packageName.matches(it) && profile.isNotEmpty() }
+
         when (request.opt("command")) {
             "pairHelper" -> {
                 pairHelper()
@@ -58,13 +62,13 @@ internal class TvBridge(
             "play", "pause" -> return askHelper(reply, id, request.getString("command"), 0)
             "art" -> return askHelper(reply, id, "art", 0)
             "history" -> return askHelper(reply, id, "history", 0)
+            "profiles" -> return askHelper(reply, id, "profiles", 0)
             "launch" -> (request.opt("link") as? String)?.takeIf { appTarget.matches(it) }?.let { target ->
                 // A shortcut to an app with no link: the helper on the TV opens it by name.
-                return askHelper(reply, id, "open", 0, target)
+                val then = profileApp?.takeIf { target == "app:$it" }?.let { app -> "$app|$profile|" }
+                return askHelper(reply, id, "open", 0, target, then)
             }
         }
-        // The name to choose on an app's profile picker, if the parent set one.
-        val profile = (request.opt("profile") as? String)?.trim()?.takeIf { it.length <= 60 && '|' !in it }.orEmpty()
         val startMs = milliseconds(request.opt("startMs")) ?: 0L
         val link = if (request.opt("command") == "launch") request.opt("link") as? String else null
         val isPlex = link?.let(plexLink::matches) == true
@@ -124,8 +128,12 @@ internal class TvBridge(
                         } else if (isDisney && helperCode != null) {
                             if (startMs > 0) result = startLater(host, startMs, result)
                             playDisney(host, paired, helperCode, launch, profile, isDisneyTitle)
-                        } else if (startMs > 0) {
-                            result = startLater(host, startMs, result)
+                        } else {
+                            if (startMs > 0) result = startLater(host, startMs, result)
+                            // Other apps: the helper's screen reader chooses the profile, if it can see it.
+                            if (helperCode != null && profileApp != null && !isPlex && !isYouTube) {
+                                guide(host, helperCode, "$profileApp|$profile|")
+                            }
                         }
                     }
                     postToUi(Runnable { send(reply, id, result = result) })
@@ -291,7 +299,8 @@ internal class TvBridge(
         return if (skipped == null) status else JSONObject(status).put("startSkipped", skipped).toString()
     }
 
-    private fun askHelper(reply: JavaScriptReplyProxy, id: String, command: String, ms: Long, arg: String = "") {
+    /** [then]: a guide task for the helper once [command] succeeds, such as choosing a profile. */
+    private fun askHelper(reply: JavaScriptReplyProxy, id: String, command: String, ms: Long, arg: String = "", then: String? = null) {
         val host = settings.getString(HOST_KEY, null)
         val code = settings.getString(HELPER_CODE_KEY, null)
         if (command == "now" && (host == null || code == null)) {
@@ -307,10 +316,12 @@ internal class TvBridge(
             helperExecutor.execute {
                 val (result, error) = try {
                     val answer = HelperClient.call(host, code, command, ms, arg)
+                    then?.let { guide(host, code, it) }
                     when (command) {
                         "now" -> playing(answer)
                         "art" -> art(answer)
                         "history" -> history(answer)
+                        "profiles" -> seenProfiles(answer)
                         else -> ""
                     } to null
                 } catch (failure: HelperClient.HelperException) {
@@ -371,6 +382,25 @@ internal class TvBridge(
                 .apply { item.optString("subtitle").takeIf { it.isNotBlank() }?.let { put("subtitle", it.take(200)) } })
         }
         return entries.toString()
+    }
+
+    /** The names each app's "Who's watching?" screen showed, in order: { screen, apps: { app: { names, selected } } }. */
+    private fun seenProfiles(answer: JSONObject): String {
+        val apps = JSONObject()
+        val given = answer.optJSONObject("apps") ?: JSONObject()
+        for (app in given.keys().asSequence().take(12)) {
+            if (!packageName.matches(app)) continue
+            val item = given.optJSONObject(app) ?: continue
+            val names = org.json.JSONArray()
+            val list = item.optJSONArray("names") ?: continue
+            for (i in 0 until minOf(list.length(), 12)) {
+                list.optString(i).trim().takeIf { it.isNotEmpty() && it.length <= 60 && '|' !in it }?.let(names::put)
+            }
+            if (names.length() == 0) continue
+            val selected = item.optInt("selected", -1).takeIf { it in 0 until names.length() } ?: -1
+            apps.put(app, JSONObject().put("names", names).put("selected", selected))
+        }
+        return JSONObject().put("screen", answer.optBoolean("screen")).put("apps", apps).toString()
     }
 
     private fun status(tv: TvSession, name: String): String {

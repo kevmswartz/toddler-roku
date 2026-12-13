@@ -38,8 +38,9 @@ function ask(command, params) {
 
 export const getStatus = async () => JSON.parse(await ask('getStatus'));
 export const press = key => ask('keypress', { key });
-export const openLink = (link, start = 0, profile = '') =>
-  ask('launch', { link, ...(start > 0 && { startMs: start * 1000 }), ...(profile && { profile }) });
+// [profile] is who to choose if [app] asks who is watching.
+export const openLink = (link, start = 0, profile = '', app = '') =>
+  ask('launch', { link, ...(start > 0 && { startMs: start * 1000 }), ...(profile && { profile, ...(app && { app }) }) });
 export const chooseTv = () => ask('chooseTv');
 
 // Playback comes from Toddler TV Helper on the TV (android/tvhelper), when it is set up.
@@ -50,3 +51,5 @@ export const pairHelper = () => ask('pairHelper');
 export const getArt = async () => JSON.parse(await ask('art')).src ?? '';
 /** What played on the TV, newest first: { app, title, subtitle, start, end }. */
 export const getHistory = async () => JSON.parse(await ask('history'));
+/** Names each app's "Who's watching?" screen showed, in TV order: { screen, apps: { app: { names, selected } } }. */
+export const getSeenProfiles = async () => JSON.parse(await ask('profiles'));

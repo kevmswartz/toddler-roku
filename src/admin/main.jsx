@@ -17,7 +17,7 @@ import { BottomNav } from '../BottomNav.jsx';
 import { getPassphrase, loadConfig, readConfig, saveConfig, setPassphrase, storeConfig } from '../config.js';
 import { ShortcutPicture } from '../ShortcutPicture.jsx';
 import { NowPlaying, appName, clock } from '../NowPlaying.jsx';
-import { chooseTv, getHistory, inApp, pairHelper } from '../tvClient.js';
+import { chooseTv, getHistory, getSeenProfiles, inApp, pairHelper } from '../tvClient.js';
 import { apkUrl, newerApp, updateNow } from '../update.js';
 
 function Editor({ shortcut, onSave, onClose }) {
@@ -329,20 +329,68 @@ function BookmarkList({ bookmarks, onChange }) {
   );
 }
 
-// Who to choose when Plex or YouTube asks who is watching.
+// Apps whose "Who's watching?" screen the helper cannot press by name: the remote presses OK there.
+const PICKS_SELECTED = [PLEX_APP, YOUTUBE_APP];
+
+// Who to choose when an app asks who is watching. The TV helper notes the names each app shows,
+// in their order on the TV, so the parent picks from a list.
 function ProfilesCard({ profiles, onChange }) {
-  const field = (app, label) => (
-    <label>{label}
-      <input defaultValue={profiles[app] ?? ''} maxLength={60} placeholder="Leave blank to skip"
-        autoCapitalize="none" autoCorrect="off" spellCheck="false"
-        onChange={event => onChange({ ...profiles, [app]: event.target.value.replaceAll('|', '') })} />
-    </label>
-  );
+  const [seen, setSeen] = useState({ apps: {} });
+  const [note, setNote] = useState('');
+
+  const look = () => getSeenProfiles()
+    .then(answer => {
+      setSeen(answer);
+      setNote(answer.screen ? '' : 'Switch on the TV helper\'s screen reader so it can read the names.');
+    })
+    .catch(failure => setNote(failure.message));
+
+  useEffect(() => {
+    if (inApp) look();
+  }, []);
+
+  const choose = (app, name) => onChange({ ...profiles, [app]: name.replaceAll('|', '') });
+  const apps = [...new Set([DISNEY_APP, ...Object.keys(seen.apps ?? {}), ...Object.keys(profiles)])]
+    .filter(app => !PICKS_SELECTED.includes(app));
+
+  const field = app => {
+    const { names = [], selected = -1 } = seen.apps?.[app] ?? {};
+    const chosen = profiles[app] ?? '';
+    if (names.length === 0) {
+      return (
+        <label key={app}>{appName(app)}
+          <input value={chosen} maxLength={60} placeholder="Whoever is selected"
+            autoCapitalize="none" autoCorrect="off" spellCheck="false"
+            onChange={event => choose(app, event.target.value)} />
+        </label>
+      );
+    }
+    const known = names.some(name => name.toLowerCase() === chosen.toLowerCase());
+    return (
+      <label key={app}>{appName(app)}
+        <select value={known ? names.find(name => name.toLowerCase() === chosen.toLowerCase()) : chosen}
+          onChange={event => choose(app, event.target.value)}>
+          <option value="">Whoever is selected{selected >= 0 ? ` (${names[selected]} last time)` : ''}</option>
+          {names.map((name, index) => <option key={name} value={name}>{index + 1}. {name}</option>)}
+          {chosen && !known && <option value={chosen}>{chosen} (not seen on the TV)</option>}
+        </select>
+      </label>
+    );
+  };
+
   return (
     <section className="side-card" aria-labelledby="profiles-heading">
       <h2 id="profiles-heading">Profiles</h2>
-      <p className="card-help">When Disney+ asks who's watching, the TV helper picks this profile. Left blank, it picks whoever is selected. (Plex and YouTube pick whoever is selected.)</p>
-      {field(DISNEY_APP, 'Disney+')}
+      <p className="card-help">
+        When an app asks who's watching, the TV helper picks this profile. The lists are in the order the TV shows
+        them: open the app on the TV once, wait for "Who's watching?", then tap Refresh. (Plex and YouTube pick
+        whoever is selected.)
+      </p>
+      {apps.map(field)}
+      {inApp && (
+        <button className="soft-button" type="button" onClick={look}><RefreshCw aria-hidden="true" /> Refresh from TV</button>
+      )}
+      {note && <p className="card-help">{note}</p>}
     </section>
   );
 }

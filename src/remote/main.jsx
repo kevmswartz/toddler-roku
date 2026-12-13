@@ -87,7 +87,8 @@ function useRemote() {
   function launch({ id, label, link, start }, profiles = {}) {
     if (Date.now() - launchedAt.current < 2500) return;
     launchedAt.current = Date.now();
-    return run(id, `Opening ${label}`, () => openLink(tvLink(link), start, profiles[appOfLink(link)] ?? ''));
+    const app = appOfLink(link) ?? '';
+    return run(id, `Opening ${label}`, () => openLink(tvLink(link), start, profiles[app] ?? '', app));
   }
 
   return { tv, refreshing, activeKey, notice, setNotice, refresh, send, launch };

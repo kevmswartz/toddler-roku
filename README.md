@@ -90,8 +90,14 @@ The helper also sends cover art for the Now playing card (on the main screen, th
 Parents page) and keeps a watch log on the TV, which the Parents page shows. Parents can bookmark a
 point in what is playing; the bookmark shows on the card while that title plays and jumps there when
 tapped, in apps that allow seeking (YouTube, Disney+ and Kodi do, the Plex app does not). Bookmarks and the
-Disney+ profile name are saved with the shortcuts. Shortcut links of the form
+profile to choose in each app are saved with the shortcuts. Shortcut links of the form
 `app:<package>` open an app by name, through the helper.
+
+Whenever an app shows "Who's watching?", the helper's screen reader notes the profile names in their
+order on the TV (top row first, left to right) and which one was selected. The Parents page offers
+them as a drop-down per app, so the parent chooses a name instead of typing it. Apps that draw
+their own screen (YouTube, Kodi) show the screen reader nothing, and Plex ignores its presses, so
+those keep picking whoever is selected.
 
 The remote then shows the title, play or pause, and a seek bar when an app allows seeking. A
 shortcut's **Start at** time works for any app that publishes a seekable media session. Plex opens
@@ -122,7 +128,7 @@ play address) and jumps back if it does anyway. To set up Kodi:
    sign in at plex.tv/link. It then copies the Plex library into Kodi.
 
 Disney+ opened from closed asks "Who's watching?". The helper's screen reader chooses the profile
-named on the Parents page, or the one already selected, and closes pop-ups such as film adverts
+chosen on the Parents page, or the one already selected, and closes pop-ups such as film adverts
 (which open with Watch Trailer selected). For a title's link, the phone presses OK as a backup, as
 for YouTube, but waits while the helper's own press takes effect.
 

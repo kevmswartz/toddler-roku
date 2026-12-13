@@ -288,7 +288,7 @@ h2 { font: 700 22px/1.2 var(--display); letter-spacing: -0.04em; }
 
 label { display: grid; gap: 6px; margin-top: 14px; font-size: 14px; font-weight: 700; }
 label small { color: var(--muted); font-weight: 400; }
-input {
+input, select {
   width: 100%;
   min-height: 44px;
   padding: 8px 12px;
@@ -298,7 +298,8 @@ input {
   font-size: 16px;
   font-weight: 400;
 }
-input:focus-visible { outline: 3px solid #8965e0; outline-offset: 1px; }
+select { background: #fff; color: inherit; }
+input:focus-visible, select:focus-visible { outline: 3px solid #8965e0; outline-offset: 1px; }
 .primary-button {
   text-decoration: none;
   display: inline-flex;

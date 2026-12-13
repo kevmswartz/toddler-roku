@@ -128,6 +128,7 @@ internal class HelperServer(
             "now" -> onMain { media.describe(media.current()) }.also { if (inKodi) fromKodi(it) }
             "art" -> if (inKodi) kodi.art(kodi.playing()?.poster) else media.art(onMain { media.current() })
             "history" -> history.describe()
+            "profiles" -> SeenProfiles.describe(context).put("screen", ScreenWatcher.running)
             "seek" -> if (if (inKodi) kodi.seek(ms) else onMain { media.seek(ms) }) done()
                 else refuse("seek", "This app does not let the remote move playback.")
             "playPlex" -> when {

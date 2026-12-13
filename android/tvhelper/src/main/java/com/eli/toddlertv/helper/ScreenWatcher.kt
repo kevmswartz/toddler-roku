@@ -18,6 +18,7 @@ class ScreenWatcher : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
     private val scanSoon = Runnable { scan() }
     private var answeredAt = 0L
+    private var recordedAt = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -56,13 +57,20 @@ class ScreenWatcher : AccessibilityService() {
             nodes.firstOrNull { label(it).lowercase() in KEEP_WATCHING }?.let { if (click(it)) answeredAt = now }
         }
 
+        val app = root.packageName?.toString()
+        val asksWho = app != null && isApp(app) && nodes.any { WHO_IS_WATCHING.containsMatchIn(label(it)) }
+        if (asksWho && now - recordedAt > RECORD_AGAIN_MS) {
+            recordedAt = now
+            record(app!!, nodes)
+        }
+
         val task = guide ?: return
         if (now > task.until) {
             guide = null
             return
         }
         if (root.packageName?.toString() != task.app) return
-        if (now - task.profileAt > PRESS_AGAIN_MS && nodes.any { WHO_IS_WATCHING.containsMatchIn(label(it)) }) {
+        if (now - task.profileAt > PRESS_AGAIN_MS && asksWho) {
             // Apps label profiles "Eli", "Access Eli's profile" and so on. With no name, choose the
             // profile already selected, as OK on the remote would.
             val chosen = if (task.profile.isBlank()) {
@@ -85,6 +93,39 @@ class ScreenWatcher : AccessibilityService() {
                 }
             }
         }
+    }
+
+    /** Notes the profile names on a "Who's watching?" screen, top row first, left to right. */
+    private fun record(app: String, nodes: List<AccessibilityNodeInfo>) {
+        val bounds = android.graphics.Rect()
+        val tiles = nodes.filter { it.isClickable || it.isFocusable }.mapNotNull { node ->
+            val text = label(node).ifBlank { textInside(node) }
+            if (text.isBlank()) return@mapNotNull null
+            node.getBoundsInScreen(bounds)
+            Triple(bounds.top / ROW_PX, bounds.left, SeenProfiles.Tile(text, node.isFocused || node.isSelected || focusInside(node)))
+        }.sortedWith(compareBy({ it.first }, { it.second })).map { it.third }
+        val (names, selected) = SeenProfiles.names(tiles)
+        SeenProfiles.save(this, app, names, selected)
+    }
+
+    // A tile's name is often on a child text rather than the tile itself.
+    private fun textInside(node: AccessibilityNodeInfo, depth: Int = 0): String {
+        if (depth > 3) return ""
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val text = label(child).ifBlank { textInside(child, depth + 1) }
+            if (text.isNotBlank()) return text
+        }
+        return ""
+    }
+
+    private fun focusInside(node: AccessibilityNodeInfo, depth: Int = 0): Boolean {
+        if (depth > 3) return false
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            if (child.isFocused || child.isSelected || focusInside(child, depth + 1)) return true
+        }
+        return false
     }
 
     /** Moves a seek bar the app shows on screen, for apps that ignore seeking from the helper. */
@@ -168,6 +209,9 @@ class ScreenWatcher : AccessibilityService() {
         private const val PRESS_AGAIN_MS = 3_000L
         private const val ANSWER_AGAIN_MS = 10_000L
         private const val MAX_NODES = 600
+        private const val RECORD_AGAIN_MS = 2_000L
+        // Tiles whose tops are this close count as one row.
+        private const val ROW_PX = 60
         private val NOT_APPS = setOf("com.android.systemui", "android")
         private val WHO_IS_WATCHING = Regex("who'?s watching|who is watching|choose (a |your )?profile|select (a |your )?profile", RegexOption.IGNORE_CASE)
         private val NOT_A_PROFILE = Regex("\\b(edit|add|link|kids profile settings)\\b", RegexOption.IGNORE_CASE)
