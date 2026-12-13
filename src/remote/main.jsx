@@ -61,12 +61,17 @@ function useRemote() {
       const result = await action();
       if (request !== lastKey.current) return;
       // Each answer from the app carries what the TV last said about itself.
+      let skipped = '';
       try {
-        if (result) setTv(JSON.parse(result));
+        if (result) {
+          const status = JSON.parse(result);
+          skipped = typeof status.startSkipped === 'string' ? status.startSkipped : '';
+          setTv(status);
+        }
       } catch {
         // An older app answers with no status. Keep what we had.
       }
-      setNotice({ text: done });
+      setNotice(skipped ? { text: `${done}. ${skipped}` } : { text: done });
     } catch (error) {
       if (request !== lastKey.current) return;
       setTv(null);
@@ -77,10 +82,10 @@ function useRemote() {
   const send = (code, label) => run(code, `${label} sent`, () => press(code));
 
   // Little fingers tap a lot: ignore more launches for a moment so the TV isn't flooded.
-  function launch({ id, label, link }) {
+  function launch({ id, label, link, start }) {
     if (Date.now() - launchedAt.current < 2500) return;
     launchedAt.current = Date.now();
-    return run(id, `Opening ${label}`, () => openLink(tvLink(link)));
+    return run(id, `Opening ${label}`, () => openLink(tvLink(link), start));
   }
 
   return { tv, refreshing, activeKey, notice, setNotice, refresh, send, launch };

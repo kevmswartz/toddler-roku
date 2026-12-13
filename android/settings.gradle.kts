@@ -7,4 +7,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "ToddlerTvRemote"
-include(":app")
+include(":app", ":tvhelper")

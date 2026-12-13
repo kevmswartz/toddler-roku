@@ -57,6 +57,35 @@ Attach `toddler-tv-remote.apk` to a new GitHub Release. The page's **Android app
 it from the latest release of `ANDROID_RELEASE_REPO` (in `.env`). Raise `versionCode` for each
 release. Every release must be signed with the same key, or phones cannot update in place.
 
+## TV helper (what's playing, seek bar, start times)
+
+The remote protocol can't say what is playing or move playback, so a second small app,
+**Toddler TV Helper** (`android/tvhelper/`), runs on the TV itself. It reads the TV's media sessions
+and answers the phone app on port 6480. Every request is signed with a code the TV shows, so
+nothing else on the Wi-Fi can use it.
+
+Build it the same way as the phone app:
+
+```bash
+cd android
+./gradlew :tvhelper:assembleRelease :tvhelper:testDebugUnitTest
+apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --out toddler-tv-helper.apk tvhelper/build/outputs/apk/release/tvhelper-release-unsigned.apk
+```
+
+Set it up once:
+
+1. On the TV, turn on Developer options and network debugging (Settings > System > About, press
+   Android TV OS build seven times, then Developer options).
+2. From the computer: `adb connect <tv-ip>`, then `adb install toddler-tv-helper.apk`.
+3. Give it media access (Google TV has no screen for this):
+   `adb shell cmd notification allow_listener com.eli.toddlertv.helper/com.eli.toddlertv.helper.MediaWatcher`
+4. Open **Toddler TV Helper** on the TV. It says Ready and shows a code.
+5. On the phone, hold **Parents**, tap **Connect TV helper** and type the code.
+
+The remote then shows the title, play or pause, and a seek bar when an app allows seeking. A
+shortcut's **Start at** time works for any app that publishes a seekable media session; Plex links
+carry their own start time and don't need the helper.
+
 ## Pair with a TV
 
 Put the phone on the same Wi-Fi as the TV, hold **Parents**, tap **Choose TV**, pick the TV and type

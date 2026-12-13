@@ -126,7 +126,7 @@ class MainActivity : Activity() {
                 return true
             }
         }
-        bridge = TvBridge(settings, ::runOnUiThread, ::scanForTvs)
+        bridge = TvBridge(settings, ::runOnUiThread, ::scanForTvs, ::askForHelperCode)
         WebViewCompat.addWebMessageListener(webView, "TvBridge", setOf(BuildConfig.REMOTE_ORIGIN)) {
                 _, message, sourceOrigin, isMainFrame, reply ->
             if (isMainFrame && isRemoteOrigin(sourceOrigin) &&
@@ -326,6 +326,54 @@ class MainActivity : Activity() {
             .putString(TvBridge.CERTIFICATE_KEY, TvBridge.fingerprint(certificate))
             .apply()
         toast(getString(R.string.tv_selected, device.name))
+    }
+
+    // Toddler TV Helper on the TV shows a code; checking it here proves both sides have the same one.
+    private fun askForHelperCode() {
+        val host = settings.getString(TvBridge.HOST_KEY, null)
+        if (host == null) {
+            toast(getString(R.string.helper_needs_tv))
+            return
+        }
+        val input = EditText(this).apply {
+            setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            filters = arrayOf(InputFilter.LengthFilter(14))
+            setHint(R.string.helper_code_hint)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.helper_code)
+            .setMessage(R.string.helper_help)
+            .setView(input)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val code = HelperLink.normalize(input.text.toString())
+                if (code == null) {
+                    input.error = getString(R.string.helper_code_shape)
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                network.execute {
+                    val problem = try {
+                        HelperClient.call(host, code, "now")
+                        null
+                    } catch (error: IOException) {
+                        error.message ?: getString(R.string.helper_failed)
+                    }
+                    onUi {
+                        if (problem == null) {
+                            settings.edit().putString(TvBridge.HELPER_CODE_KEY, code).apply()
+                            toast(getString(R.string.helper_connected))
+                        } else toast(problem)
+                    }
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()

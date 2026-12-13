@@ -421,3 +421,13 @@ form .form-error { margin-top: 12px; color: #a1321b; }
 .sheet-button svg { width: 20px; height: 20px; }
 .sheet-button:disabled { opacity: 0.45; }
 .remote-sheet .feedback { top: calc(18px + env(safe-area-inset-top)); bottom: auto; }
+
+.now-playing { margin: 0 0 16px; padding: 14px 14px 12px; border-radius: 22px; background: #31263f; }
+.now-playing-top { display: flex; align-items: center; gap: 10px; }
+.now-playing-top p { flex: 1; min-width: 0; }
+.now-playing-top strong { display: block; overflow: hidden; font: 700 16px/1.25 var(--display); text-overflow: ellipsis; white-space: nowrap; }
+.now-playing-top small { display: block; overflow: hidden; color: #c3b6d3; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.now-playing-seek { display: flex; align-items: center; gap: 10px; margin-top: 10px; color: #c3b6d3; font-size: 12px; font-variant-numeric: tabular-nums; }
+.now-playing-seek input { flex: 1; min-width: 0; accent-color: #b593ff; }
+.now-playing-seek input:disabled { opacity: 0.45; }
+.now-playing-note { margin: 0 0 14px; color: #c3b6d3; font-size: 13px; }

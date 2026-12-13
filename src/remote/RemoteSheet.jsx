@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RefreshCw, X } from 'lucide-react';
+import { Pause, Play, RefreshCw, X } from 'lucide-react';
 import { Controller } from './Controller.jsx';
-import { inApp } from '../tvClient.js';
+import { getNowPlaying, inApp, seek, setPlaying } from '../tvClient.js';
 
 const isOpen = () => location.hash === '#remote';
 
@@ -26,6 +26,102 @@ export function tvSummary(tv) {
   if (tv.muted) parts.push('Muted');
   else if (Number.isInteger(tv.volume) && tv.volumeMax > 0) parts.push(`Volume ${tv.volume} of ${tv.volumeMax}`);
   return parts.join(' · ') || 'Ready when you are';
+}
+
+export function clock(ms) {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  const rest = String(seconds % 60).padStart(2, '0');
+  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
+}
+
+// What the TV is playing, from Toddler TV Helper on the TV. Shows nothing until a parent sets it up.
+function NowPlaying({ open }) {
+  const [now, setNow] = useState(null);
+  const [dragging, setDragging] = useState(null);
+  const [problem, setProblem] = useState('');
+  const readAt = useRef(0);
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    if (!open || !inApp) return;
+    let stopped = false;
+    async function read() {
+      try {
+        const answer = await getNowPlaying();
+        if (stopped) return;
+        readAt.current = performance.now();
+        setNow(answer);
+      } catch {
+        if (!stopped) setNow(null);
+      }
+    }
+    void read();
+    const poll = setInterval(read, 3000);
+    const tick = setInterval(() => setTick(n => n + 1), 1000);
+    return () => { stopped = true; clearInterval(poll); clearInterval(tick); };
+  }, [open]);
+
+  if (!now) return null;
+  if (!now.available) {
+    return now.reason === 'setup' ? null : (
+      <p className="now-playing-note">{now.message || 'The TV helper is not answering.'}</p>
+    );
+  }
+  if (now.state === 'none') return <p className="now-playing-note">Nothing is playing.</p>;
+
+  const app = now.app ? APP_NAMES[now.app] ?? now.app : '';
+  const duration = now.durationMs ?? 0;
+  const playing = now.state === 'playing';
+  let position = now.positionMs ?? 0;
+  if (playing) position += performance.now() - readAt.current;
+  if (duration) position = Math.min(position, duration);
+  const shown = dragging ?? position;
+
+  async function act(action, after) {
+    setProblem('');
+    try {
+      await action();
+      setNow(previous => ({ ...previous, ...after }));
+      readAt.current = performance.now();
+    } catch (error) {
+      setProblem(error.message);
+    }
+  }
+
+  function commit() {
+    if (dragging === null) return;
+    const target = dragging;
+    setDragging(null);
+    void act(() => seek(target), { positionMs: target });
+  }
+
+  return (
+    <section className="now-playing" aria-label="Now playing">
+      <div className="now-playing-top">
+        <p>
+          <strong>{now.title || app || 'Playing'}</strong>
+          <small>{[now.subtitle, now.title ? app : '', playing ? '' : now.state].filter(Boolean).join(' · ')}</small>
+        </p>
+        <button type="button" className="sheet-button" aria-label={playing ? 'Pause' : 'Play'}
+          onClick={() => act(() => setPlaying(!playing), { state: playing ? 'paused' : 'playing', positionMs: position })}>
+          {playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+        </button>
+      </div>
+      {duration > 0 && (
+        <div className="now-playing-seek">
+          <span>{clock(shown)}</span>
+          <input type="range" min={0} max={duration} step={1000} value={Math.round(shown)}
+            aria-label="Position" disabled={!now.canSeek}
+            onChange={event => setDragging(Number(event.target.value))}
+            onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
+          <span>{clock(duration)}</span>
+        </div>
+      )}
+      {problem && <p className="now-playing-note">{problem}</p>}
+    </section>
+  );
 }
 
 // The address bar's #remote holds the open state, so Android's Back button closes the sheet.
@@ -105,6 +201,7 @@ export function RemoteSheet({ open, hide, remote, children }) {
             </button>
           </div>
         </div>
+        <NowPlaying open={open} />
         <Controller send={remote.send} activeKey={remote.activeKey} />
         {children}
       </div>

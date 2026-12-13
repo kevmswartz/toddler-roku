@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 320 by 180, the size Google TV uses for app banners. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#6B3FA0" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M135,55L135,125L195,90Z" />
+    <path android:fillColor="#D9EFFF" android:pathData="M70,145h180v8h-180z" />
+    <path android:fillColor="#FFC94D" android:pathData="M70,145h80v8h-80z" />
+</vector>

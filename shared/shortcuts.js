@@ -166,6 +166,8 @@ export function formatStartTime(seconds) {
   return (hours ? [hours, ...rest.map(n => String(n).padStart(2, '0'))] : [rest[0], String(rest[1]).padStart(2, '0')]).join(':');
 }
 
+const MAX_START = 48 * 60 * 60;
+
 export const isTvLink = link => /^https:\/\/\S+$/.test(link) || PLEX_LINK.test(link);
 
 export function shortcutImage({ link, image }) {
@@ -206,6 +208,12 @@ export function normalizeShortcut(item) {
   if (shortcut.image && !/^(https:\/\/|\/(?!\/))/.test(shortcut.image)) {
     throw new Error(`The picture link for "${shortcut.label}" must start with https://`);
   }
+  // Seconds into the title. Plex links carry their own start, so they keep none here.
+  const start = item.start ?? 0;
+  if (!Number.isInteger(start) || start < 0 || start > MAX_START) {
+    throw new Error(`The start time for "${shortcut.label}" is not one the remote can use.`);
+  }
+  if (start > 0 && !PLEX_LINK.test(shortcut.link)) shortcut.start = start;
   return shortcut;
 }
 

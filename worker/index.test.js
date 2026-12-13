@@ -108,3 +108,15 @@ test('builds Plex links that start at a set time', () => {
   expect(isTvLink('plex://anything')).toBe(false);
   expect(normalizeShortcuts([{ id: 'p', label: 'Movie', link }])[0].link).toBe(link);
 });
+
+test('keeps a start time for other links but not for Plex', () => {
+  const [video, plex] = normalizeShortcuts([
+    { id: 'v', label: 'Bluey', link: 'https://www.youtube.com/watch?v=JXOTmWl5t3A', start: 95 },
+    { id: 'p', label: 'Movie', link: plexLink('0123456789abcdef0123456789abcdef01234567', '1', 60), start: 95 }
+  ]);
+  expect(video.start).toBe(95);
+  expect(plex.start).toBeUndefined();
+  expect(normalizeShortcuts([{ ...item, start: 0 }])[0]).not.toHaveProperty('start');
+  expect(() => normalizeShortcuts([{ ...item, start: 1.5 }])).toThrow('start time');
+  expect(() => normalizeShortcuts([{ ...item, start: '95' }])).toThrow('start time');
+});
