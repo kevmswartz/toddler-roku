@@ -90,6 +90,10 @@ a part-watched one) until the helper reports Plex playing, at most three times. 
 way, the phone presses Back, then Right and OK: the restart button beside Resume. Plex titles always
 start from the beginning.
 
+YouTube opened from closed shows its account picker with the last account chosen, and plays the video
+once it is picked. So for YouTube links the phone presses OK the same way, until the helper reports
+YouTube playing; when YouTube was already open, the video plays at once and nothing is pressed.
+
 ## Pair with a TV
 
 Put the phone on the same Wi-Fi as the TV, hold **Parents**, tap **Choose TV**, pick the TV and type
