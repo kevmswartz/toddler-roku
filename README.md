@@ -112,7 +112,9 @@ titles always start from the beginning.
 With [Kodi](https://kodi.tv) and the PlexKodiConnect add-on on the TV, the helper plays Plex
 shortcuts in Kodi instead, using the item number in the shortcut's Plex link. Kodi starts a title by
 name, reports where it is, and jumps when asked, so Plex shortcuts get a Start at time and bookmarks
-work. A show plays on from the episode after the last one watched, with the next 50 queued. Without
+work. A show plays on from the episode after the last one watched, and the helper starts each next one when the last ends (up to 50; a Kodi playlist of PlexKodiConnect
+episodes crashes Kodi). Stopping an episode early, or playing something else, ends the run. PlexKodiConnect
+drops play requests sent while it is starting, so the helper waits for its `plex_authenticated` flag. Without
 Kodi (or with an older helper) the phone falls back to the Plex app.
 
 The helper talks to Kodi on its JSON-RPC port 9090, which only answers apps on the TV itself and

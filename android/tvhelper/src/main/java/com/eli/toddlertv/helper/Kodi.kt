@@ -132,14 +132,13 @@ internal class Kodi(private val context: Context) {
                     return@thread
                 }
                 if (plays.get() != request) return@thread
-                if (target.has("episodes")) {
-                    call("Playlist.Clear", JSONObject().put("playlistid", VIDEO_PLAYLIST))
-                    call("Playlist.Add", JSONObject().put("playlistid", VIDEO_PLAYLIST).put("item", target.getJSONArray("episodes")))
-                    call("Player.Open", JSONObject().put("item", JSONObject().put("playlistid", VIDEO_PLAYLIST).put("position", 0)))
+                val episodes = target.optJSONArray("episodes")
+                if (episodes != null) {
+                    playOn(episodes.objects(), startMs, request)
                 } else {
                     call("Player.Open", JSONObject().put("item", target))
+                    holdAt(startMs, request)
                 }
-                holdAt(startMs, request)
             } catch (_: IOException) {
             } catch (_: InterruptedException) {
             } catch (_: RuntimeException) {
@@ -148,16 +147,58 @@ internal class Kodi(private val context: Context) {
         return true
     }
 
-    /** Waits for Kodi to start answering; false if it does not, or a newer request came. */
-    private fun waitForKodi(request: Int): Boolean {
+    /**
+     * Plays [episodes] one after another. A Kodi playlist of PlexKodiConnect addresses crashes
+     * Kodi (PlexKodiConnect turns the first try down, and Kodi opens the next ones at once), so
+     * start each episode when the one before ends. Stop when someone stops an episode early,
+     * something else plays, or a newer request came.
+     */
+    private fun playOn(episodes: List<JSONObject>, startMs: Long, request: Int) {
+        for ((index, episode) in episodes.withIndex()) {
+            if (plays.get() != request) return
+            call("Player.Open", JSONObject().put("item", episode))
+            holdAt(if (index == 0) startMs else 0, request)
+            val title = waitForPlaying(request)?.title ?: return
+            var last: Playing? = null
+            while (plays.get() == request) {
+                Thread.sleep(EPISODE_CHECK_MS)
+                val now = try {
+                    playing()
+                } catch (_: IOException) {
+                    return // Kodi was closed.
+                }
+                if (now == null) break
+                if (now.title != title) return
+                last = now
+            }
+            val ended = last != null && last.durationMs > 0 && last.durationMs - last.positionMs < END_SLACK_MS
+            if (!ended) return
+        }
+    }
+
+    private fun waitForPlaying(request: Int): Playing? {
         val started = SystemClock.elapsedRealtime()
         while (plays.get() == request && SystemClock.elapsedRealtime() - started < START_WAIT_MS) {
+            playing()?.let { return it }
+            Thread.sleep(1_000)
+        }
+        return null
+    }
+
+    /**
+     * Waits for Kodi to answer and PlexKodiConnect to be signed in; false if they are not, or a
+     * newer request came. PlexKodiConnect drops play requests sent while it is still starting.
+     */
+    private fun waitForKodi(request: Int): Boolean {
+        val started = SystemClock.elapsedRealtime()
+        val ready = JSONObject().put("labels", JSONArray().put(PKC_READY))
+        while (plays.get() == request && SystemClock.elapsedRealtime() - started < START_WAIT_MS) {
             try {
-                call("JSONRPC.Ping")
-                return plays.get() == request
+                if (result("XBMC.GetInfoLabels", ready).optString(PKC_READY) == "true") return plays.get() == request
             } catch (_: IOException) {
-                Thread.sleep(1_000) // Kodi is still starting.
+                // Kodi is still starting.
             }
+            Thread.sleep(1_000)
         }
         return false
     }
@@ -254,12 +295,16 @@ internal class Kodi(private val context: Context) {
         const val PACKAGE = "org.xbmc.kodi"
         const val PORT = 9090
         const val TIMEOUT_MS = 3_000
-        const val VIDEO_PLAYLIST = 1
         const val MAX_QUEUE = 50
         const val START_WAIT_MS = 60_000L
         const val PLUGIN = "plugin://plugin.video.plexkodiconnect"
+        /** Set by PlexKodiConnect once it has started and signed in to Plex. */
+        const val PKC_READY = "Window(10000).Property(plex_authenticated)"
         const val MOVIE_PLAY = "$PLUGIN.movies/?mode=play&plex_type=movie&plex_id="
         const val HOLD_MS = 45_000L
+        const val EPISODE_CHECK_MS = 3_000L
+        // Kodi stops a little before the very end, and credits may be skipped.
+        const val END_SLACK_MS = 90_000L
         const val DRIFT_MS = 5_000L
         const val STEADY_CHECKS = 4
         const val SETTLE_MS = 8_000L
