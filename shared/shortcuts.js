@@ -126,20 +126,23 @@ export function parseYouTubeId(value) {
   return /^[\w-]{11}$/.test(id ?? '') ? id : null;
 }
 
-// Plex for Google TV opens a movie or episode from a plex:// link and starts it at viewOffset
-// (milliseconds). The server ID and item number come from the address of that title in Plex Web.
-const PLEX_LINK = /^plex:\/\/server:\/\/([0-9a-f]{20,64})\/com\.plexapp\.plugins\.library\/library\/metadata\/(\d{1,10})\?viewOffset=(\d{1,10})&autoPlay=1$/;
+// Plex for Google TV opens a title's page from this link (the user presses play there). It ignores
+// the older plex://server:// links, and no link can start playback or set a start time. Shows need
+// the extra "tv/". The server ID and item number come from the address of the title in Plex Web.
+const PLEX_LINK = /^plex:\/\/libraries\/([0-9a-f]{20,64})\/unmatched\/(tv\/)?%2Flibrary%2Fmetadata%2F(\d{1,10})$/;
+const OLD_PLEX_LINK = /^plex:\/\/server:\/\/([0-9a-f]{20,64})\/com\.plexapp\.plugins\.library\/library\/metadata\/(\d{1,10})\?viewOffset=\d{1,10}&autoPlay=1$/;
 
-export function plexLink(server, item, startSeconds = 0) {
-  const offset = Math.max(0, Math.round(Number(startSeconds) || 0)) * 1000;
-  return `plex://server://${server}/com.plexapp.plugins.library/library/metadata/${item}?viewOffset=${offset}&autoPlay=1`;
+export function plexLink(server, item, isShow = false) {
+  return `plex://libraries/${server}/unmatched/${isShow ? 'tv/' : ''}%2Flibrary%2Fmetadata%2F${item}`;
 }
 
 /** Reads a Plex Web address (app.plex.tv/desktop/#!/server/…/details?key=…) or a plex:// link. */
 export function parsePlexLink(value) {
   const text = String(value ?? '').trim();
   const saved = PLEX_LINK.exec(text);
-  if (saved) return { server: saved[1], item: saved[2], startSeconds: Number(saved[3]) / 1000 };
+  if (saved) return { server: saved[1], item: saved[3], isShow: Boolean(saved[2]) };
+  const old = OLD_PLEX_LINK.exec(text);
+  if (old) return { server: old[1], item: old[2], isShow: false };
   const server = /\/server\/([0-9a-f]{20,64})\//i.exec(text)?.[1]?.toLowerCase();
   let key = /[?&]key=([^&#\s]+)/.exec(text)?.[1] ?? '';
   try {
@@ -148,22 +151,13 @@ export function parsePlexLink(value) {
     return null;
   }
   const item = /^\/library\/metadata\/(\d{1,10})$/.exec(key)?.[1];
-  return server && item ? { server, item, startSeconds: 0 } : null;
+  return server && item ? { server, item, isShow: false } : null;
 }
 
-/** "1:02:03", "12:30" or "95" to seconds. Blank is the beginning. Null when unreadable. */
-export function parseStartTime(value) {
-  const text = String(value ?? '').trim();
-  if (!text) return 0;
-  if (!/^\d{1,3}(:[0-5]?\d){0,2}$/.test(text)) return null;
-  return text.split(':').reduce((total, part) => total * 60 + Number(part), 0);
-}
-
-export function formatStartTime(seconds) {
-  if (!seconds) return '';
-  const parts = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
-  const [hours, ...rest] = parts;
-  return (hours ? [hours, ...rest.map(n => String(n).padStart(2, '0'))] : [rest[0], String(rest[1]).padStart(2, '0')]).join(':');
+// Shortcuts saved by app 2.2.0 use the link Plex ignores.
+function currentPlexLink(link) {
+  const old = OLD_PLEX_LINK.exec(link);
+  return old ? plexLink(old[1], old[2]) : link;
 }
 
 export const isTvLink = link => /^https:\/\/\S+$/.test(link) || PLEX_LINK.test(link);
@@ -197,7 +191,7 @@ export function normalizeShortcut(item) {
   if (!item || typeof item !== 'object') throw new Error('Invalid shortcut.');
   const shortcut = {
     id: text(item.id, 64), label: text(item.label, 40), emoji: text(item.emoji, 16),
-    image: text(item.image, 500), link: text(item.link ?? linkFromRoku(item), 500),
+    image: text(item.image, 500), link: currentPlexLink(text(item.link ?? linkFromRoku(item), 500)),
     hidden: item.hidden === true
   };
   if (!/^[\w-]+$/.test(shortcut.id)) throw new Error('A shortcut has an invalid ID.');

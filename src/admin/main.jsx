@@ -9,8 +9,7 @@ import '../remote/remote.css';
 import './admin.css';
 import { makePassphrase, normalizePassphrase } from '../../shared/passphrase.js';
 import {
-  COMMON_APPS, MAX_SHORTCUTS, formatStartTime, missingDefaults, normalizeShortcut, parsePlexLink, parseStartTime,
-  parseYouTubeId, plexLink
+  COMMON_APPS, MAX_SHORTCUTS, missingDefaults, normalizeShortcut, parsePlexLink, parseYouTubeId, plexLink
 } from '../../shared/shortcuts.js';
 import { BottomNav } from '../BottomNav.jsx';
 import { getPassphrase, loadConfig, readConfig, saveConfig, setPassphrase, storeConfig } from '../config.js';
@@ -38,16 +37,11 @@ function Editor({ shortcut, onSave, onClose }) {
     let link = videoId ? `https://www.youtube.com/watch?v=${videoId}` : form.link;
     if (kind === 'plex') {
       const title = parsePlexLink(form.plex);
-      const start = parseStartTime(form.start);
       if (!title) {
-        setError('Open the movie or episode in Plex on the web and paste the whole address.');
+        setError('Open the movie or show in Plex on the web and paste the whole address.');
         return;
       }
-      if (start === null) {
-        setError('Write the start time like 1:05:30 or 12:30, or leave it blank for the beginning.');
-        return;
-      }
-      link = plexLink(title.server, title.item, start);
+      link = plexLink(title.server, title.item, form.show === 'on');
     }
     try {
       onSave(normalizeShortcut({
@@ -80,12 +74,11 @@ function Editor({ shortcut, onSave, onClose }) {
             <label>Plex link
               <input key="plex" name="plex" defaultValue={plex ? shortcut.link : ''}
                 placeholder="https://app.plex.tv/desktop/#!/server/…" maxLength={500} required />
-              <small>Open the movie or episode at app.plex.tv and copy the address.</small>
+              <small>Open the movie or show at app.plex.tv and copy the address. On the TV it opens that page; press play there.</small>
             </label>
-            <label>Start at
-              <input key="start" name="start" defaultValue={formatStartTime(plex?.startSeconds)}
-                placeholder="Beginning" maxLength={9} />
-              <small>Like 1:05:30 or 12:30. Leave blank to start at the beginning.</small>
+            <label className="check">
+              <input key="show" name="show" type="checkbox" defaultChecked={plex?.isShow} />
+              This is a TV show
             </label>
           </>
         ) : kind === 'youtube' ? (
