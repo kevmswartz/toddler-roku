@@ -85,9 +85,10 @@ Set it up once:
 The remote then shows the title, play or pause, and a seek bar when an app allows seeking. A
 shortcut's **Start at** time works for any app that publishes a seekable media session. Plex opens
 the title's page and does not play by itself, and it ignores seeking from the helper. So for Plex
-links the phone presses Right then OK (the restart button next to Resume; on the profile picker the
-same presses choose the profile) until the helper reports Plex playing, at most three times. Plex
-titles always start from the beginning.
+links the phone presses OK (it picks the profile on the profile picker, plays a new title and resumes
+a part-watched one) until the helper reports Plex playing, at most three times. If Plex resumed part
+way, the phone presses Back, then Right and OK: the restart button beside Resume. Plex titles always
+start from the beginning.
 
 ## Pair with a TV
 

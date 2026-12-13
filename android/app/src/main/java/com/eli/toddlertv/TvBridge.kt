@@ -120,37 +120,66 @@ internal class TvBridge(
     }
 
     /**
-     * Plex opens its profile picker or the title's page, and neither plays by itself. On the page,
-     * Right then OK is the restart button next to Resume, so the title plays from the beginning
-     * (Plex ignores seeking through its media session, so the helper cannot move it). On the
-     * picker the same presses choose the profile, so repeat until the helper says Plex is playing.
+     * Plex opens its profile picker or the title's page, and neither plays by itself. OK plays: it
+     * picks the profile on the picker, starts a new title from the beginning, and resumes a title
+     * watched part way. Press it until the helper says Plex is playing. If it resumed part way,
+     * Back returns to the page with Resume chosen, and Right then OK is the restart button beside
+     * it. (Plex ignores seeking through its media session, so the helper cannot move it.)
      */
     private fun playPlexFromStart(host: String, paired: String, code: String, launch: Int) {
         Thread({
-            for (attempt in 1..PLEX_PRESSES) {
-                try {
+            try {
+                var playing: JSONObject? = null
+                for (attempt in 1..PLEX_PRESSES) {
                     Thread.sleep(if (attempt == 1) PLEX_FIRST_WAIT_MS else PLEX_NEXT_WAIT_MS)
-                    if (launches.get() != launch) return@Thread
-                    val now = HelperClient.call(host, code, "now")
-                    if (now.optString("app") == PLEX_APP && now.optString("state") in setOf("playing", "loading")) return@Thread
-                    val press = FutureTask {
-                        val tv = run(host, paired) { }
-                        // Only while Plex is in front, so a press never lands in another app.
-                        if (launches.get() == launch && (tv.currentApp ?: PLEX_APP) == PLEX_APP) {
-                            tv.press(RIGHT_KEY)
-                            Thread.sleep(PLEX_KEY_GAP_MS)
-                            tv.press(SELECT_KEY)
-                        }
-                    }
-                    executor.execute(press)
-                    press.get(5, TimeUnit.SECONDS)
-                } catch (_: InterruptedException) {
-                    return@Thread
-                } catch (_: Exception) {
-                    return@Thread // The TV or helper stopped answering; leave the rest to the person.
+                    val now = HelperClient.call(host, code, "now").takeIf { it.optString("app") == PLEX_APP }
+                    // Loading means a press already landed; another could pause it.
+                    if (now?.optString("state") == "playing") playing = now
+                    if (now?.optString("state") in setOf("playing", "loading")) break
+                    if (!pressInPlex(host, paired, launch, SELECT_KEY)) break
                 }
+                if (playing == null) playing = waitForPlex(host, code, launch)
+                val position = playing?.let { milliseconds(it.opt("positionMs")) } ?: return@Thread
+                if (position < PLEX_RESUMED_MS) return@Thread
+                if (!pressInPlex(host, paired, launch, BACK_KEY)) return@Thread
+                Thread.sleep(PLEX_PAGE_WAIT_MS)
+                if (pressInPlex(host, paired, launch, RIGHT_KEY)) {
+                    Thread.sleep(PLEX_KEY_GAP_MS)
+                    pressInPlex(host, paired, launch, SELECT_KEY)
+                }
+            } catch (_: InterruptedException) {
+            } catch (_: Exception) {
+                // The TV or helper stopped answering; leave the rest to the person.
             }
         }, "plex-play").apply { isDaemon = true }.start()
+    }
+
+    /** What the helper reports when Plex is playing, else null. */
+    private fun plexPlaying(host: String, code: String): JSONObject? {
+        val now = HelperClient.call(host, code, "now")
+        return now.takeIf { it.optString("app") == PLEX_APP && it.optString("state") == "playing" }
+    }
+
+    /** Plex may still be loading after the last press: give it a little longer. */
+    private fun waitForPlex(host: String, code: String, launch: Int): JSONObject? {
+        repeat(PLEX_LOADING_CHECKS) {
+            Thread.sleep(PLEX_LOADING_CHECK_MS)
+            if (launches.get() != launch) return null
+            plexPlaying(host, code)?.let { return it }
+        }
+        return null
+    }
+
+    /** Presses [key] on the TV only while this launch is the latest and Plex is in front. */
+    private fun pressInPlex(host: String, paired: String, launch: Int, key: Int): Boolean {
+        val press = FutureTask {
+            val tv = run(host, paired) { }
+            val ok = launches.get() == launch && (tv.currentApp ?: PLEX_APP) == PLEX_APP
+            if (ok) tv.press(key)
+            ok
+        }
+        executor.execute(press)
+        return press.get(5, TimeUnit.SECONDS)
     }
 
     /** Asks the helper to move the title the TV is opening to [ms] once it plays. */
@@ -286,6 +315,7 @@ internal class TvBridge(
         }
         private const val LINK_ANSWER_WAIT_MS = 1200L
         private const val PLEX_APP = "com.plexapp.android"
+        private const val BACK_KEY = 4
         private const val RIGHT_KEY = 22
         private const val SELECT_KEY = 23
         private const val PLEX_KEY_GAP_MS = 600L
@@ -293,6 +323,11 @@ internal class TvBridge(
         // Measured on an onn 4K Pro: Plex's page is ready 6 to 11 seconds after a cold start.
         private const val PLEX_FIRST_WAIT_MS = 9_000L
         private const val PLEX_NEXT_WAIT_MS = 7_000L
+        private const val PLEX_LOADING_CHECKS = 4
+        private const val PLEX_LOADING_CHECK_MS = 2_000L
+        // Further in than this means Plex resumed, so restart it from the beginning.
+        private const val PLEX_RESUMED_MS = 15_000L
+        private const val PLEX_PAGE_WAIT_MS = 2_500L
         private const val FRESH_STATUS_WAIT_MS = 400L
 
         // Android key codes.
