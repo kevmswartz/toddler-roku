@@ -37,6 +37,10 @@ internal class Media(context: Context) {
 
     fun describe(controller: MediaController?): JSONObject {
         val answer = JSONObject().put("ok", true)
+        // So the phone does not press as well while the app starts what the screen reader pressed.
+        ScreenWatcher.lastPress()?.let { (app, ago) ->
+            answer.put("guidedApp", app).put("guidedMs", ago).put("guidedWhat", ScreenWatcher.pressedWhat)
+        }
         if (controller == null) {
             ScreenWatcher.foreground?.let { answer.put("foreground", it) }
             return answer.put("state", "none")

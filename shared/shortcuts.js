@@ -5,6 +5,7 @@ export const MAX_BOOKMARKS = 300;
 
 export const PLEX_APP = 'com.plexapp.android';
 export const YOUTUBE_APP = 'com.google.android.youtube.tv';
+export const DISNEY_APP = 'com.disney.disneyplus';
 
 export const COMMON_APPS = [
   { name: 'Disney+', link: 'https://www.disneyplus.com' },
@@ -193,6 +194,7 @@ export const isTvLink = link => /^https:\/\/\S+$/.test(link) || PLEX_LINK.test(l
 export function appOfLink(link) {
   if (PLEX_LINK.test(link)) return PLEX_APP;
   if (parseYouTubeId(link) || /^https:\/\/(www\.)?youtube\.com\/?$/.test(link)) return YOUTUBE_APP;
+  if (/^https:\/\/www\.disneyplus\.com(\/|$)/.test(link)) return DISNEY_APP;
   return APP_LINK.test(link) ? link.slice(4) : null;
 }
 

@@ -69,6 +69,8 @@ internal class TvBridge(
         val link = if (request.opt("command") == "launch") request.opt("link") as? String else null
         val isPlex = link?.let(plexLink::matches) == true
         val isYouTube = link?.let(youTubeLink::matches) == true
+        val isDisney = link?.startsWith("https://www.disneyplus.com") == true
+        val isDisneyTitle = link?.let(disneyTitleLink::matches) == true
 
         val action: (TvSession) -> Unit = when (request.opt("command")) {
             "chooseTv" -> {
@@ -109,10 +111,13 @@ internal class TvBridge(
                         val launch = launches.incrementAndGet()
                         val helperCode = settings.getString(HELPER_CODE_KEY, null)
                         if (isPlex && helperCode != null) {
-                            playPlexFromStart(host, paired, helperCode, launch, profile)
+                            playPlexFromStart(host, paired, helperCode, launch)
                         } else if (isYouTube && helperCode != null) {
                             if (startMs > 0) result = startLater(host, startMs, result)
-                            playYouTube(host, paired, helperCode, launch, profile)
+                            playYouTube(host, paired, helperCode, launch)
+                        } else if (isDisney && helperCode != null) {
+                            if (startMs > 0) result = startLater(host, startMs, result)
+                            playDisney(host, paired, helperCode, launch, profile, isDisneyTitle)
                         } else if (startMs > 0) {
                             result = startLater(host, startMs, result)
                         }
@@ -143,16 +148,17 @@ internal class TvBridge(
      * Back returns to the page with Resume chosen, and Right then OK is the restart button beside
      * it. (Plex ignores seeking through its media session, so the helper cannot move it.)
      */
-    private fun playPlexFromStart(host: String, paired: String, code: String, launch: Int, profile: String) {
+    private fun playPlexFromStart(host: String, paired: String, code: String, launch: Int) {
         Thread({
             try {
-                // With its screen reader on, the helper chooses the profile and presses restart (or
-                // play) by name. Remote presses stay as the backup, later, in case it cannot.
-                val screen = guide(host, code, "$PLEX_APP|$profile|restart")
-                val firstWait = if (screen) PLEX_GUIDED_WAIT_MS else PLEX_FIRST_WAIT_MS
-                val playing = pressUntilPlaying(host, paired, code, launch, PLEX_APP, firstWait, PLEX_NEXT_WAIT_MS)
+                // Plex takes no presses from the helper's screen reader (it says yes and does
+                // nothing), so this is all remote presses.
+                val openedAt = System.nanoTime()
+                val playing = pressUntilPlaying(host, paired, code, launch, PLEX_APP, PLEX_FIRST_WAIT_MS, PLEX_NEXT_WAIT_MS)
                 val position = playing?.let { milliseconds(it.opt("positionMs")) } ?: return@Thread
-                if (position < PLEX_RESUMED_MS) return@Thread
+                // Further in than the time since the link was opened: Plex resumed instead of starting.
+                val sinceOpened = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - openedAt)
+                if (position < maxOf(PLEX_RESUMED_MS, sinceOpened + PLEX_RESUMED_MS)) return@Thread
                 if (!pressIn(host, paired, launch, PLEX_APP, BACK_KEY)) return@Thread
                 Thread.sleep(PLEX_PAGE_WAIT_MS)
                 if (pressIn(host, paired, launch, PLEX_APP, RIGHT_KEY)) {
@@ -170,15 +176,35 @@ internal class TvBridge(
      * YouTube opened from closed shows its account picker, with the last account chosen; OK picks
      * it and the video then plays. Opened already, it plays straight away and nothing is pressed.
      */
-    private fun playYouTube(host: String, paired: String, code: String, launch: Int, profile: String) {
+    private fun playYouTube(host: String, paired: String, code: String, launch: Int) {
         Thread({
             try {
-                if (profile.isNotBlank()) guide(host, code, "$YOUTUBE_APP|$profile|")
+                // YouTube draws its own screen, which the helper's screen reader cannot see.
                 pressUntilPlaying(host, paired, code, launch, YOUTUBE_APP, YOUTUBE_FIRST_WAIT_MS, YOUTUBE_NEXT_WAIT_MS)
             } catch (_: InterruptedException) {
             } catch (_: Exception) {
             }
         }, "youtube-play").apply { isDaemon = true }.start()
+    }
+
+    /**
+     * Disney+ opened from closed asks "Who's watching?" first, and plays a title's link once a
+     * profile is chosen. The helper's screen reader chooses the named profile, or the one already
+     * selected. For a title, OK on the remote is the backup, as for YouTube; for the app alone it
+     * is not, since OK on the home screen would start something else.
+     */
+    private fun playDisney(host: String, paired: String, code: String, launch: Int, profile: String, title: Boolean) {
+        Thread({
+            try {
+                val screen = guide(host, code, "$DISNEY_APP|$profile|")
+                if (title) {
+                    val firstWait = if (screen) DISNEY_GUIDED_WAIT_MS else DISNEY_FIRST_WAIT_MS
+                    pressUntilPlaying(host, paired, code, launch, DISNEY_APP, firstWait, DISNEY_NEXT_WAIT_MS)
+                }
+            } catch (_: InterruptedException) {
+            } catch (_: Exception) {
+            }
+        }, "disney-play").apply { isDaemon = true }.start()
     }
 
     /** Asks the helper to guide the app on screen; true when its screen reader is on. */
@@ -195,14 +221,22 @@ internal class TvBridge(
     private fun pressUntilPlaying(
         host: String, paired: String, code: String, launch: Int, app: String, firstWait: Long, nextWait: Long
     ): JSONObject? {
+        var checks = LOADING_CHECKS
         for (attempt in 1..AUTO_PRESSES) {
             Thread.sleep(if (attempt == 1) firstWait else nextWait)
-            val now = HelperClient.call(host, code, "now").takeIf { it.optString("app") == app }
+            val answer = HelperClient.call(host, code, "now")
+            // The helper's screen reader just pressed a button in this app: let it start, however slowly.
+            if (answer.optString("guidedApp") == app && answer.optLong("guidedMs", Long.MAX_VALUE) < GUIDED_RECENT_MS) {
+                checks = GUIDED_CHECKS
+                if (answer.optString("app") == app && answer.optString("state") == "playing") return answer
+                break
+            }
+            val now = answer.takeIf { it.optString("app") == app }
             if (now?.optString("state") == "playing") return now
             if (now?.optString("state") == "loading") break
             if (!pressIn(host, paired, launch, app, SELECT_KEY)) return null
         }
-        repeat(LOADING_CHECKS) {
+        repeat(checks) {
             Thread.sleep(LOADING_CHECK_MS)
             if (launches.get() != launch) return null
             HelperClient.call(host, code, "now")
@@ -401,8 +435,14 @@ internal class TvBridge(
         private const val AUTO_PRESSES = 3
         // Measured on an onn 4K Pro: Plex's page is ready 6 to 11 seconds after a cold start.
         private const val PLEX_FIRST_WAIT_MS = 9_000L
-        // When the helper's screen reader is guiding Plex, wait longer before pressing anything.
-        private const val PLEX_GUIDED_WAIT_MS = 16_000L
+        private const val DISNEY_APP = "com.disney.disneyplus"
+        private const val GUIDED_RECENT_MS = 60_000L
+        // Plex has taken half a minute to start what the screen reader pressed.
+        private const val GUIDED_CHECKS = 25
+        private const val DISNEY_FIRST_WAIT_MS = 8_000L
+        private const val DISNEY_GUIDED_WAIT_MS = 14_000L
+        private const val DISNEY_NEXT_WAIT_MS = 6_000L
+        private val disneyTitleLink = Regex("https://www\\.disneyplus\\.com/(play|video|movies|series)/\\S+")
         private const val PLEX_NEXT_WAIT_MS = 7_000L
         private const val YOUTUBE_FIRST_WAIT_MS = 6_000L
         private const val YOUTUBE_NEXT_WAIT_MS = 5_000L

@@ -26,13 +26,21 @@ class ScreenWatcher : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            event.packageName?.toString()?.takeIf { it !in NOT_APPS }?.let { foreground = it }
+            event.packageName?.toString()?.takeIf { isApp(it) }?.let { foreground = it }
         }
         main.removeCallbacks(scanSoon)
         main.postDelayed(scanSoon, SCAN_DELAY_MS)
     }
 
     override fun onInterrupt() {}
+
+    private val apps = HashMap<String, Boolean>()
+
+    // Only apps a person opens count as on screen, not overlays such as the TV's own picture settings.
+    private fun isApp(name: String): Boolean = apps.getOrPut(name) {
+        name !in NOT_APPS && (packageManager.getLeanbackLaunchIntentForPackage(name) != null ||
+            packageManager.getLaunchIntentForPackage(name) != null)
+    }
 
     override fun onDestroy() {
         if (instance === this) instance = null
@@ -54,15 +62,28 @@ class ScreenWatcher : AccessibilityService() {
             return
         }
         if (root.packageName?.toString() != task.app) return
-        if (task.profile.isNotBlank()) {
-            nodes.firstOrNull { label(it).equals(task.profile, ignoreCase = true) }?.let {
-                if (now - task.profileAt > PRESS_AGAIN_MS && click(it)) task.profileAt = now
+        if (now - task.profileAt > PRESS_AGAIN_MS && nodes.any { WHO_IS_WATCHING.containsMatchIn(label(it)) }) {
+            // Apps label profiles "Eli", "Access Eli's profile" and so on. With no name, choose the
+            // profile already selected, as OK on the remote would.
+            val chosen = if (task.profile.isBlank()) {
+                nodes.firstOrNull { it.isFocused }
+            } else {
+                val name = Regex("(^|\\W)${Regex.escape(task.profile)}($|\\W)", RegexOption.IGNORE_CASE)
+                nodes.firstOrNull { node -> label(node).let { name.containsMatchIn(it) && !NOT_A_PROFILE.containsMatchIn(it) } }
+            }
+            if (chosen != null && click(chosen)) {
+                task.profileAt = now
+                pressed(task.app, "profile ${label(chosen).ifBlank { "selected" }}")
             }
         }
-        if (task.restart && !task.restarted) {
-            // A title watched part way has a restart button; one never started has only Play.
-            (nodes.firstOrNull { RESTART.matches(label(it)) } ?: nodes.firstOrNull { PLAY.matches(label(it)) })
-                ?.let { if (click(it)) task.restarted = true }
+        // Pop-ups such as Disney+'s film adverts open with "Watch Trailer" selected: close them.
+        if (now - task.dismissAt > PRESS_AGAIN_MS) {
+            nodes.firstOrNull { DISMISS.matches(label(it)) }?.let {
+                if (click(it)) {
+                    task.dismissAt = now
+                    pressed(task.app, "dismiss ${label(it)}")
+                }
+            }
         }
     }
 
@@ -94,6 +115,8 @@ class ScreenWatcher : AccessibilityService() {
         return found
     }
 
+    private fun id(node: AccessibilityNodeInfo): String = node.viewIdResourceName.orEmpty()
+
     private fun label(node: AccessibilityNodeInfo): String =
         (node.contentDescription ?: node.text)?.toString()?.trim().orEmpty()
 
@@ -108,9 +131,9 @@ class ScreenWatcher : AccessibilityService() {
         return false
     }
 
-    private class Guide(val app: String, val profile: String, val restart: Boolean, val until: Long) {
+    private class Guide(val app: String, val profile: String, val until: Long) {
         var profileAt = 0L
-        var restarted = false
+        var dismissAt = 0L
     }
 
     companion object {
@@ -121,6 +144,24 @@ class ScreenWatcher : AccessibilityService() {
 
         val running: Boolean get() = instance != null
 
+        @Volatile private var pressedApp: String? = null
+        @Volatile private var pressedAt = 0L
+        @Volatile var pressedWhat = ""
+            private set
+
+        private fun pressed(app: String, what: String) {
+            pressedWhat = what.take(80)
+            pressedApp = app
+            pressedAt = SystemClock.elapsedRealtime()
+        }
+
+        /** The app the screen reader last pressed a button in, and how long ago, if within a minute and a half. */
+        fun lastPress(): Pair<String, Long>? {
+            val app = pressedApp ?: return null
+            val ago = SystemClock.elapsedRealtime() - pressedAt
+            return if (ago < 90_000) app to ago else null
+        }
+
         private const val SCAN_DELAY_MS = 300L
         private const val GUIDE_MS = 45_000L
         private const val GUIDE_SCAN_MS = 1_000L
@@ -128,20 +169,20 @@ class ScreenWatcher : AccessibilityService() {
         private const val ANSWER_AGAIN_MS = 10_000L
         private const val MAX_NODES = 600
         private val NOT_APPS = setOf("com.android.systemui", "android")
+        private val WHO_IS_WATCHING = Regex("who'?s watching|who is watching|choose (a |your )?profile|select (a |your )?profile", RegexOption.IGNORE_CASE)
+        private val NOT_A_PROFILE = Regex("\\b(edit|add|link|kids profile settings)\\b", RegexOption.IGNORE_CASE)
+        private val DISMISS = Regex("dismiss|not now|no thanks|no, thanks|maybe later|close", RegexOption.IGNORE_CASE)
         private val STILL_WATCHING = Regex("still watching|continue watching\\?|still there\\?", RegexOption.IGNORE_CASE)
         private val KEEP_WATCHING = setOf("continue watching", "keep watching", "yes", "continue", "i'm still here", "i’m still here")
-        private val PLAY = Regex("play( movie| episode)?", RegexOption.IGNORE_CASE)
-        private val RESTART = Regex("play from (the )?(start|beginning)|restart|start over|play from start", RegexOption.IGNORE_CASE)
 
         /** Apps whose seek bar the screen reader has been seen to move. */
         private val SEEK_ON_SCREEN = setOf<String>()
 
-        /** [arg] is "app|profile|restart": choose the profile by name, then press restart if asked. */
+        /** [arg] is "app|profile|": on a "Who's watching?" screen in that app, choose the profile (or the one selected). */
         fun guide(arg: String) {
             val parts = arg.split('|')
             val app = parts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: return
-            guide = Guide(app, parts.getOrNull(1).orEmpty().trim(), parts.getOrNull(2) == "restart",
-                SystemClock.elapsedRealtime() + GUIDE_MS)
+            guide = Guide(app, parts.getOrNull(1).orEmpty().trim(), SystemClock.elapsedRealtime() + GUIDE_MS)
             val watcher = instance ?: return
             // Screens do not always announce themselves; look every second while guiding.
             watcher.main.post(object : Runnable {

@@ -10,7 +10,7 @@ import '../remote/remote.css';
 import './admin.css';
 import { makePassphrase, normalizePassphrase } from '../../shared/passphrase.js';
 import {
-  COMMON_APPS, MAX_BOOKMARKS, MAX_SHORTCUTS, PLEX_APP, YOUTUBE_APP, formatStartTime, isTvLink, missingDefaults,
+  COMMON_APPS, DISNEY_APP, MAX_BOOKMARKS, MAX_SHORTCUTS, PLEX_APP, YOUTUBE_APP, formatStartTime, isTvLink, missingDefaults,
   normalizeBookmark, normalizeShortcut, parsePlexLink, parseStartTime, parseYouTubeId, plexLink
 } from '../../shared/shortcuts.js';
 import { BottomNav } from '../BottomNav.jsx';
@@ -343,9 +343,8 @@ function ProfilesCard({ profiles, onChange }) {
   return (
     <section className="side-card" aria-labelledby="profiles-heading">
       <h2 id="profiles-heading">Profiles</h2>
-      <p className="card-help">When an app asks who is watching, the TV helper picks this name.</p>
-      {field(PLEX_APP, 'Plex')}
-      {field(YOUTUBE_APP, 'YouTube')}
+      <p className="card-help">When Disney+ asks who's watching, the TV helper picks this profile. Left blank, it picks whoever is selected. (Plex and YouTube pick whoever is selected.)</p>
+      {field(DISNEY_APP, 'Disney+')}
     </section>
   );
 }

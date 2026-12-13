@@ -79,8 +79,8 @@ Set it up once:
 2. From the computer: `adb connect <tv-ip>`, then `adb install toddler-tv-helper.apk`.
 3. Give it media access (Google TV has no screen for this):
    `adb shell cmd notification allow_listener com.eli.toddlertv.helper/com.eli.toddlertv.helper.MediaWatcher`
-4. Switch on its screen reader, which lets it choose profiles and press buttons by name, answer
-   "Are you still watching?" and open apps by name:
+4. Switch on its screen reader, which lets it choose a profile on "Who's watching?", close pop-ups,
+   answer "Are you still watching?" and open apps by name:
    `adb shell settings put secure enabled_accessibility_services com.eli.toddlertv.helper/com.eli.toddlertv.helper.ScreenWatcher`
    then `adb shell settings put secure accessibility_enabled 1`.
 5. Open **Toddler TV Helper** on the TV. It says Ready and shows a code.
@@ -89,8 +89,8 @@ Set it up once:
 The helper also sends cover art for the Now playing card (on the main screen, the remote and the
 Parents page) and keeps a watch log on the TV, which the Parents page shows. Parents can bookmark a
 point in what is playing; the bookmark shows on the card while that title plays and jumps there when
-tapped, in apps that allow seeking (YouTube does, Plex does not). Bookmarks and the profile names
-to choose in Plex and YouTube are saved with the shortcuts. Shortcut links of the form
+tapped, in apps that allow seeking (YouTube and Disney+ do, Plex does not). Bookmarks and the
+Disney+ profile name are saved with the shortcuts. Shortcut links of the form
 `app:<package>` open an app by name, through the helper.
 
 The remote then shows the title, play or pause, and a seek bar when an app allows seeking. A
@@ -100,6 +100,14 @@ links the phone presses OK (it picks the profile on the profile picker, plays a 
 a part-watched one) until the helper reports Plex playing, at most three times. If Plex resumed part
 way, the phone presses Back, then Right and OK: the restart button beside Resume. Plex titles always
 start from the beginning.
+
+Disney+ opened from closed asks "Who's watching?". The helper's screen reader chooses the profile
+named on the Parents page, or the one already selected, and closes pop-ups such as film adverts
+(which open with Watch Trailer selected). For a title's link, the phone presses OK as a backup, as
+for YouTube, but waits while the helper's own press takes effect.
+
+Plex answers the screen reader's presses but ignores them, so Plex gets remote presses only. YouTube
+draws its own screen, which the screen reader cannot see.
 
 YouTube opened from closed shows its account picker with the last account chosen, and plays the video
 once it is picked. So for YouTube links the phone presses OK the same way, until the helper reports
