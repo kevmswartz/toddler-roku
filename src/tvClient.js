@@ -45,4 +45,3 @@ export const chooseTv = () => ask('chooseTv');
 export const getNowPlaying = async () => JSON.parse(await ask('nowPlaying'));
 export const seek = ms => ask('seek', { ms: Math.max(0, Math.round(ms)) });
 export const pairHelper = () => ask('pairHelper');
-export const setPlaying = playing => ask(playing ? 'play' : 'pause');

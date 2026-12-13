@@ -99,10 +99,7 @@ internal class TvBridge(
                         val launch = launches.incrementAndGet()
                         val helperCode = settings.getString(HELPER_CODE_KEY, null)
                         if (isPlex && helperCode != null) {
-                            // Plex opens the title's page and resumes where it was left. The helper
-                            // moves it to the saved time, or the beginning, once it plays.
-                            result = startLater(host, startMs, result)
-                            pressPlayInPlex(host, paired, helperCode, launch)
+                            playPlexFromStart(host, paired, helperCode, launch)
                         } else if (startMs > 0) {
                             result = startLater(host, startMs, result)
                         }
@@ -123,10 +120,12 @@ internal class TvBridge(
     }
 
     /**
-     * Plex shows its profile picker or the title's page; neither plays by itself. Press OK until
-     * the helper says Plex is playing: once past the profile picker if it shows, once on Resume.
+     * Plex opens its profile picker or the title's page, and neither plays by itself. On the page,
+     * Right then OK is the restart button next to Resume, so the title plays from the beginning
+     * (Plex ignores seeking through its media session, so the helper cannot move it). On the
+     * picker the same presses choose the profile, so repeat until the helper says Plex is playing.
      */
-    private fun pressPlayInPlex(host: String, paired: String, code: String, launch: Int) {
+    private fun playPlexFromStart(host: String, paired: String, code: String, launch: Int) {
         Thread({
             for (attempt in 1..PLEX_PRESSES) {
                 try {
@@ -137,7 +136,11 @@ internal class TvBridge(
                     val press = FutureTask {
                         val tv = run(host, paired) { }
                         // Only while Plex is in front, so a press never lands in another app.
-                        if (launches.get() == launch && (tv.currentApp ?: PLEX_APP) == PLEX_APP) tv.press(SELECT_KEY)
+                        if (launches.get() == launch && (tv.currentApp ?: PLEX_APP) == PLEX_APP) {
+                            tv.press(RIGHT_KEY)
+                            Thread.sleep(PLEX_KEY_GAP_MS)
+                            tv.press(SELECT_KEY)
+                        }
                     }
                     executor.execute(press)
                     press.get(5, TimeUnit.SECONDS)
@@ -283,7 +286,9 @@ internal class TvBridge(
         }
         private const val LINK_ANSWER_WAIT_MS = 1200L
         private const val PLEX_APP = "com.plexapp.android"
+        private const val RIGHT_KEY = 22
         private const val SELECT_KEY = 23
+        private const val PLEX_KEY_GAP_MS = 600L
         private const val PLEX_PRESSES = 3
         // Measured on an onn 4K Pro: Plex's page is ready 6 to 11 seconds after a cold start.
         private const val PLEX_FIRST_WAIT_MS = 9_000L

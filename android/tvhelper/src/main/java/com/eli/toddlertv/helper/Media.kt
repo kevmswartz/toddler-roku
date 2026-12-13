@@ -90,8 +90,10 @@ internal class Media(context: Context) {
     private fun identity(controller: MediaController): String =
         controller.packageName + "|" + (controller.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "")
 
+    // Plex says it can seek but ignores seeking (and pausing) from other apps: checked on Plex 2026.24.
     private fun canSeek(controller: MediaController): Boolean =
-        (controller.playbackState?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO != 0L
+        controller.packageName !in IGNORES_CONTROLS &&
+            (controller.playbackState?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO != 0L
 
     private fun duration(controller: MediaController): Long? =
         controller.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.takeIf { it > 0 }
@@ -119,5 +121,6 @@ internal class Media(context: Context) {
 
     private companion object {
         const val START_WAIT_MS = 180_000L
+        val IGNORES_CONTROLS = setOf("com.plexapp.android")
     }
 }

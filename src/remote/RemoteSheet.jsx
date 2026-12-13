@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pause, Play, RefreshCw, X } from 'lucide-react';
 import { Controller } from './Controller.jsx';
-import { getNowPlaying, inApp, seek, setPlaying } from '../tvClient.js';
+import { getNowPlaying, inApp, press, seek } from '../tvClient.js';
 
 const isOpen = () => location.hash === '#remote';
 
@@ -105,7 +105,8 @@ function NowPlaying({ open }) {
           <small>{[now.subtitle, now.title ? app : '', playing ? '' : now.state].filter(Boolean).join(' · ')}</small>
         </p>
         <button type="button" className="sheet-button" aria-label={playing ? 'Pause' : 'Play'}
-          onClick={() => act(() => setPlaying(!playing), { state: playing ? 'paused' : 'playing', positionMs: position })}>
+          // The TV's own play/pause key: apps such as Plex ignore play and pause from the helper.
+          onClick={() => act(() => press('PlayPause'), { state: playing ? 'paused' : 'playing', positionMs: position })}>
           {playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
         </button>
       </div>

@@ -36,7 +36,8 @@ function Editor({ shortcut, onSave, onClose }) {
       return;
     }
     let link = videoId ? `https://www.youtube.com/watch?v=${videoId}` : form.link;
-    let start = parseStartTime(form.start);
+    // Plex can only start from the beginning (see TvBridge.playPlexFromStart).
+    let start = kind === 'plex' ? 0 : parseStartTime(form.start);
     if (start === null) {
       setError('Write the start time like 1:05:30 or 12:30, or leave it blank for the beginning.');
       return;
@@ -102,14 +103,15 @@ function Editor({ shortcut, onSave, onClose }) {
             <small>Paste the web address of a show or movie, or pick an app.</small>
           </label>
         )}
-        <label>Start at
-          <input key={`start-${kind}`} name="start" placeholder="Beginning" maxLength={9}
-            defaultValue={formatStartTime(shortcut.start)} />
-          <small>
-            Like 1:05:30 or 12:30. Leave blank to start at the beginning. Needs Toddler TV Helper on the TV.
-            {kind === 'plex' && ' With the helper, Plex starts here instead of where it was left, and the remote presses play.'}
-          </small>
-        </label>
+        {kind === 'plex' ? (
+          <p className="card-help">With Toddler TV Helper on the TV, the remote starts it from the beginning.</p>
+        ) : (
+          <label>Start at
+            <input key={`start-${kind}`} name="start" placeholder="Beginning" maxLength={9}
+              defaultValue={formatStartTime(shortcut.start)} />
+            <small>Like 1:05:30 or 12:30. Leave blank to start at the beginning. Needs Toddler TV Helper on the TV.</small>
+          </label>
+        )}
         <details>
           <summary>More options</summary>
           <label>Emoji, if there is no picture
