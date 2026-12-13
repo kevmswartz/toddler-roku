@@ -2,7 +2,10 @@
 import { beforeEach, expect, test } from 'vitest';
 import worker from './index.js';
 import { makePassphrase, normalizePassphrase } from '../shared/passphrase.js';
-import { DEFAULT_SHORTCUTS, missingDefaults, normalizeShortcuts, parseYouTubeId } from '../shared/shortcuts.js';
+import {
+  DEFAULT_SHORTCUTS, formatStartTime, isTvLink, missingDefaults, normalizeShortcuts, parsePlexLink, parseStartTime,
+  parseYouTubeId, plexLink
+} from '../shared/shortcuts.js';
 
 const PHRASE = 'otter moon pickle train daisy';
 const item = { id: 'a', label: 'Bluey', link: 'https://www.youtube.com/watch?v=JXOTmWl5t3A' };
@@ -89,4 +92,19 @@ test('finds only the built-in shows a saved list lacks', () => {
   expect(missing.map(({ link }) => link)).not.toContain(item.link);
   expect(missing).toHaveLength(DEFAULT_SHORTCUTS.length - 2);
   expect(missingDefaults(DEFAULT_SHORTCUTS)).toEqual([]);
+});
+
+test('builds Plex links that start at a set time', () => {
+  const server = '0123456789abcdef0123456789abcdef01234567';
+  const web = `https://app.plex.tv/desktop/#!/server/${server}/details?key=%2Flibrary%2Fmetadata%2F12345`;
+  expect(parsePlexLink(web)).toEqual({ server, item: '12345', startSeconds: 0 });
+  const link = plexLink(server, '12345', parseStartTime('1:02:03'));
+  expect(link).toBe(`plex://server://${server}/com.plexapp.plugins.library/library/metadata/12345?viewOffset=3723000&autoPlay=1`);
+  expect(isTvLink(link)).toBe(true);
+  expect(parsePlexLink(link).startSeconds).toBe(3723);
+  expect(formatStartTime(3723)).toBe('1:02:03');
+  expect(parseStartTime('')).toBe(0);
+  expect(parseStartTime('later')).toBe(null);
+  expect(isTvLink('plex://anything')).toBe(false);
+  expect(normalizeShortcuts([{ id: 'p', label: 'Movie', link }])[0].link).toBe(link);
 });

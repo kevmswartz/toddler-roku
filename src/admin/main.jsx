@@ -9,7 +9,8 @@ import '../remote/remote.css';
 import './admin.css';
 import { makePassphrase, normalizePassphrase } from '../../shared/passphrase.js';
 import {
-  COMMON_APPS, MAX_SHORTCUTS, missingDefaults, normalizeShortcut, parseYouTubeId
+  COMMON_APPS, MAX_SHORTCUTS, formatStartTime, missingDefaults, normalizeShortcut, parsePlexLink, parseStartTime,
+  parseYouTubeId, plexLink
 } from '../../shared/shortcuts.js';
 import { BottomNav } from '../BottomNav.jsx';
 import { getPassphrase, loadConfig, readConfig, saveConfig, setPassphrase, storeConfig } from '../config.js';
@@ -20,7 +21,8 @@ import { updateNow } from '../update.js';
 function Editor({ shortcut, onSave, onClose }) {
   const dialog = useRef(null);
   const isVideo = Boolean(parseYouTubeId(shortcut.link));
-  const [kind, setKind] = useState(shortcut.isNew || isVideo ? 'youtube' : 'link');
+  const plex = shortcut.link.startsWith('plex://') ? parsePlexLink(shortcut.link) : null;
+  const [kind, setKind] = useState(plex ? 'plex' : shortcut.isNew || isVideo ? 'youtube' : 'link');
   const [error, setError] = useState('');
 
   useEffect(() => { dialog.current.showModal(); }, []);
@@ -33,10 +35,23 @@ function Editor({ shortcut, onSave, onClose }) {
       setError('That does not look like a YouTube video link.');
       return;
     }
+    let link = videoId ? `https://www.youtube.com/watch?v=${videoId}` : form.link;
+    if (kind === 'plex') {
+      const title = parsePlexLink(form.plex);
+      const start = parseStartTime(form.start);
+      if (!title) {
+        setError('Open the movie or episode in Plex on the web and paste the whole address.');
+        return;
+      }
+      if (start === null) {
+        setError('Write the start time like 1:05:30 or 12:30, or leave it blank for the beginning.');
+        return;
+      }
+      link = plexLink(title.server, title.item, start);
+    }
     try {
       onSave(normalizeShortcut({
-        id: shortcut.id, hidden: shortcut.hidden, label: form.label, emoji: form.emoji, image: form.image,
-        link: videoId ? `https://www.youtube.com/watch?v=${videoId}` : form.link
+        id: shortcut.id, hidden: shortcut.hidden, label: form.label, emoji: form.emoji, image: form.image, link
       }));
     } catch (failure) {
       setError(failure.message);
@@ -55,18 +70,32 @@ function Editor({ shortcut, onSave, onClose }) {
         <div className="segmented" role="group" aria-label="Shortcut type">
           <button type="button" aria-pressed={kind === 'youtube'} onClick={() => setKind('youtube')}>YouTube video</button>
           <button type="button" aria-pressed={kind === 'link'} onClick={() => setKind('link')}>App or show</button>
+          <button type="button" aria-pressed={kind === 'plex'} onClick={() => setKind('plex')}>Plex</button>
         </div>
         <label>Name
           <input name="label" defaultValue={shortcut.label} maxLength={40} required autoFocus />
         </label>
-        {kind === 'youtube' ? (
+        {kind === 'plex' ? (
+          <>
+            <label>Plex link
+              <input key="plex" name="plex" defaultValue={plex ? shortcut.link : ''}
+                placeholder="https://app.plex.tv/desktop/#!/server/…" maxLength={500} required />
+              <small>Open the movie or episode at app.plex.tv and copy the address.</small>
+            </label>
+            <label>Start at
+              <input key="start" name="start" defaultValue={formatStartTime(plex?.startSeconds)}
+                placeholder="Beginning" maxLength={9} />
+              <small>Like 1:05:30 or 12:30. Leave blank to start at the beginning.</small>
+            </label>
+          </>
+        ) : kind === 'youtube' ? (
           <label>YouTube link
             <input key="video" name="video" defaultValue={isVideo ? shortcut.link : ''}
               placeholder="https://youtu.be/…" required />
           </label>
         ) : (
           <label>Link
-            <input key="link" name="link" type="url" list="common-apps" defaultValue={isVideo ? '' : shortcut.link}
+            <input key="link" name="link" type="url" list="common-apps" defaultValue={isVideo || plex ? '' : shortcut.link}
               placeholder="https://…" maxLength={500} required />
             <datalist id="common-apps">
               {COMMON_APPS.map(({ name, link }) => <option key={link} value={link}>{name}</option>)}

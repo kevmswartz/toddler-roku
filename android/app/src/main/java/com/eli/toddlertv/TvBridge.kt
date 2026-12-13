@@ -156,10 +156,16 @@ internal class TvBridge(
         fun fingerprint(certificate: Certificate): String =
             Base64.encodeToString(certificate.encoded, Base64.NO_WRAP)
 
-        // https links, plus YouTube's own scheme: the TV hands that one straight to the YouTube app,
-        // where some TVs find no app for an https YouTube link.
+        // https links, YouTube's own scheme (the TV hands it straight to the YouTube app) and Plex
+        // title links. Keep the Plex pattern in step with PLEX_LINK in shared/shortcuts.js.
+        private val youTubeLink = Regex("vnd\\.youtube://[\\w-]{11}")
+        private val plexLink = Regex(
+            "plex://server://[0-9a-f]{20,64}/com\\.plexapp\\.plugins\\.library/library/metadata/\\d{1,10}" +
+                "\\?viewOffset=\\d{1,10}&autoPlay=1"
+        )
+
         fun isLink(value: String): Boolean =
             value.length <= 500 && value.none { it.isWhitespace() } &&
-                (value.startsWith("https://") || Regex("vnd\\.youtube://[\\w-]{11}").matches(value))
+                (value.startsWith("https://") || youTubeLink.matches(value) || plexLink.matches(value))
     }
 }
