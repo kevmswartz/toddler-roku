@@ -137,6 +137,7 @@ export function parseYouTubeId(value) {
 // Plex for Google TV opens a title's page from this link (the user presses play there). It ignores
 // the older plex://server:// links, and no link can start playback or set a start time. Shows need
 // the extra "tv/". The server ID and item number come from the address of the title in Plex Web.
+// With Kodi and PlexKodiConnect on the TV, the helper plays the item number there instead.
 const PLEX_LINK = /^plex:\/\/libraries\/([0-9a-f]{20,64})\/unmatched\/(tv\/)?%2Flibrary%2Fmetadata%2F(\d{1,10})$/;
 const OLD_PLEX_LINK = /^plex:\/\/server:\/\/([0-9a-f]{20,64})\/com\.plexapp\.plugins\.library\/library\/metadata\/(\d{1,10})\?viewOffset=\d{1,10}&autoPlay=1$/;
 

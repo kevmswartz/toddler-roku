@@ -99,8 +99,13 @@ internal class TvBridge(
                         throw IOException("The TV was too slow to answer.")
                     }
                     val sentAt = System.nanoTime()
-                    val tv = run(host, paired, action)
-                    if (request.opt("command") == "launch") {
+                    val helperCode = settings.getString(HELPER_CODE_KEY, null)
+                    // With Kodi on the TV, the helper plays Plex titles there, from the chosen time.
+                    var tv = if (isPlex && helperCode != null) run(host, paired, wake) else null
+                    val inKodi = tv != null && playInKodi(host, helperCode!!, link!!, startMs)
+                    if (!inKodi) tv = run(host, paired, action)
+                    tv!!
+                    if (request.opt("command") == "launch" && !inKodi) {
                         // The TV answers a link it will not open with an error, not with silence.
                         Thread.sleep(LINK_ANSWER_WAIT_MS)
                         val refused = tv.lastError?.takeIf { it.at >= sentAt }
@@ -109,8 +114,9 @@ internal class TvBridge(
                     var result = status(tv, settings.getString(NAME_KEY, null) ?: host)
                     if (request.opt("command") == "launch") {
                         val launch = launches.incrementAndGet()
-                        val helperCode = settings.getString(HELPER_CODE_KEY, null)
-                        if (isPlex && helperCode != null) {
+                        if (inKodi) {
+                            // The helper does the rest.
+                        } else if (isPlex && helperCode != null) {
                             playPlexFromStart(host, paired, helperCode, launch)
                         } else if (isYouTube && helperCode != null) {
                             if (startMs > 0) result = startLater(host, startMs, result)
@@ -140,6 +146,20 @@ internal class TvBridge(
             send(reply, id, error = "The remote is busy. Try again.")
         }
     }
+
+    /**
+     * Asks the helper to play a Plex title in Kodi (with PlexKodiConnect), which starts it by name
+     * and jumps to [startMs]. False when it cannot: no Kodi on the TV, or an older helper.
+     */
+    private fun playInKodi(host: String, code: String, link: String, startMs: Long): Boolean = try {
+        HelperClient.call(host, code, "playPlex", startMs, link)
+        true
+    } catch (_: IOException) {
+        false
+    }
+
+    // The helper starts Kodi itself, but cannot wake the TV.
+    private val wake: (TvSession) -> Unit = { tv -> if (tv.isOn == false) tv.press(POWER_KEY) }
 
     /**
      * Plex opens its profile picker or the title's page, and neither plays by itself. OK plays: it
@@ -428,6 +448,7 @@ internal class TvBridge(
         private const val LINK_ANSWER_WAIT_MS = 1200L
         private const val PLEX_APP = "com.plexapp.android"
         private const val BACK_KEY = 4
+        private const val POWER_KEY = 26
         private const val RIGHT_KEY = 22
         private const val SELECT_KEY = 23
         private const val PLEX_KEY_GAP_MS = 600L

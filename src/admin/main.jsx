@@ -38,8 +38,7 @@ function Editor({ shortcut, onSave, onClose }) {
       return;
     }
     let link = videoId ? `https://www.youtube.com/watch?v=${videoId}` : form.link;
-    // Plex can only start from the beginning (see TvBridge.playPlexFromStart).
-    let start = kind === 'plex' ? 0 : parseStartTime(form.start);
+    let start = parseStartTime(form.start);
     if (start === null) {
       setError('Write the start time like 1:05:30 or 12:30, or leave it blank for the beginning.');
       return;
@@ -84,7 +83,7 @@ function Editor({ shortcut, onSave, onClose }) {
             <label>Plex link
               <input key="plex" name="plex" defaultValue={plex ? shortcut.link : ''}
                 placeholder="https://app.plex.tv/desktop/#!/server/…" maxLength={500} required />
-              <small>Open the movie or show at app.plex.tv and copy the address. On the TV it opens that page; press play there.</small>
+              <small>Open the movie or show at app.plex.tv and copy the address.</small>
             </label>
             <label className="check">
               <input key="show" name="show" type="checkbox" defaultChecked={plex?.isShow} />
@@ -106,15 +105,14 @@ function Editor({ shortcut, onSave, onClose }) {
             <small>Paste the web address of a show or movie, or pick an app.</small>
           </label>
         )}
-        {kind === 'plex' ? (
-          <p className="card-help">With Toddler TV Helper on the TV, the remote starts it from the beginning.</p>
-        ) : (
-          <label>Start at
-            <input key={`start-${kind}`} name="start" placeholder="Beginning" maxLength={9}
-              defaultValue={formatStartTime(shortcut.start)} />
-            <small>Like 1:05:30 or 12:30. Leave blank to start at the beginning. Needs Toddler TV Helper on the TV.</small>
-          </label>
-        )}
+        <label>Start at
+          <input key={`start-${kind}`} name="start" placeholder="Beginning" maxLength={9}
+            defaultValue={formatStartTime(shortcut.start)} />
+          <small>
+            Like 1:05:30 or 12:30. Leave blank to start at the beginning. Needs Toddler TV Helper on the TV.
+            {kind === 'plex' && ' Plex titles play in Kodi when it is on the TV (a show plays on from the next episode). Without Kodi, the Plex app starts from the beginning.'}
+          </small>
+        </label>
         <details>
           <summary>More options</summary>
           <label>Emoji, if there is no picture
@@ -357,8 +355,8 @@ function shortcutFrom(now) {
   if (now.app === YOUTUBE_APP) {
     return { ...base, kind: 'youtube', hint: 'YouTube does not tell the TV which video this is. Find it on YouTube and paste its link.' };
   }
-  if (now.app === PLEX_APP) {
-    return { ...base, kind: 'plex', hint: 'Plex does not tell the TV which title this is. Open it at app.plex.tv and paste the address.' };
+  if (now.app === PLEX_APP || now.app === 'org.xbmc.kodi') {
+    return { ...base, kind: 'plex', hint: 'The TV does not say which Plex title this is. Open it at app.plex.tv and paste the address.' };
   }
   return { ...base, kind: 'link', hint: `${appName(now.app)} does not tell the TV which title this is. Paste its web address.` };
 }

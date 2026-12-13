@@ -32,6 +32,7 @@ internal class HelperServer(
     @Volatile private var socket: ServerSocket? = null
     private val seen = LinkedHashMap<String, Long>()
     private val main = Handler(Looper.getMainLooper())
+    private val kodi = Kodi(context)
 
     fun start() {
         // Every few seconds, note what is playing for the watch log.
@@ -121,26 +122,47 @@ internal class HelperServer(
         seen.entries.removeAll { now - it.value > 2 * HelperLink.MAX_CLOCK_GAP_MS }
         if (seen.put(nonce, now) != null) return refuse("bad", "The helper already answered that request.")
 
+        // Kodi's media session never says where it is, so ask Kodi itself while it is the one playing.
+        val inKodi = command in kodiCommands && onMain { media.current()?.packageName } == Kodi.PACKAGE
         return when (command) {
-            "now" -> onMain { media.describe(media.current()) }
-            "art" -> media.art(onMain { media.current() })
+            "now" -> onMain { media.describe(media.current()) }.also { if (inKodi) fromKodi(it) }
+            "art" -> if (inKodi) kodi.art(kodi.playing()?.poster) else media.art(onMain { media.current() })
             "history" -> history.describe()
-            "seek" -> if (onMain { media.seek(ms) }) done()
+            "seek" -> if (if (inKodi) kodi.seek(ms) else onMain { media.seek(ms) }) done()
                 else refuse("seek", "This app does not let the remote move playback.")
+            "playPlex" -> when {
+                !kodi.installed -> refuse("nokodi", "Kodi is not on the TV.")
+                kodi.playPlex(arg, ms) -> done()
+                else -> refuse("bad", "That is not a Plex link.")
+            }
             "open" -> if (Opener.open(context, arg)) done() else refuse("open", "The TV would not open that.")
             "guide" -> {
                 // After the phone opens a title: get past profile pickers and press play, by name.
                 ScreenWatcher.guide(arg)
                 done().put("screen", ScreenWatcher.running)
             }
-            "play" -> if (onMain { media.play() }) done() else refuse("none", "Nothing is playing.")
-            "pause" -> if (onMain { media.pause() }) done() else refuse("none", "Nothing is playing.")
+            "play" -> if (if (inKodi) kodi.play(true) else onMain { media.play() }) done() else refuse("none", "Nothing is playing.")
+            "pause" -> if (if (inKodi) kodi.play(false) else onMain { media.pause() }) done() else refuse("none", "Nothing is playing.")
             "startAt" -> {
                 media.startAt(ms)
                 done()
             }
             else -> refuse("bad", "The helper does not know that request. Update the helper on the TV.")
         }
+    }
+
+    /** Fills in where Kodi is, how long the title is, and its picture. Kodi off: leaves [answer] be. */
+    private fun fromKodi(answer: JSONObject) {
+        val playing = try {
+            kodi.playing()
+        } catch (_: IOException) {
+            null
+        } ?: return
+        answer.put("state", playing.state).put("positionMs", playing.positionMs).put("canSeek", playing.canSeek)
+        if (playing.durationMs > 0) answer.put("durationMs", playing.durationMs)
+        playing.title?.let { answer.put("title", it) }
+        playing.subtitle?.let { answer.put("subtitle", it) }
+        if (playing.poster != null) answer.put("artId", playing.poster.hashCode().toUInt().toString(16)) else answer.remove("artId")
     }
 
     // Media controllers are happiest on the main thread, so run each call there and wait for it.
@@ -176,6 +198,7 @@ internal class HelperServer(
 
     private companion object {
         val nonceShape = Regex("[0-9a-f]{16,64}")
+        val kodiCommands = setOf("now", "art", "seek", "play", "pause")
         const val MAX_MS = 48L * 60 * 60 * 1000
     }
 }

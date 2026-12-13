@@ -89,7 +89,7 @@ Set it up once:
 The helper also sends cover art for the Now playing card (on the main screen, the remote and the
 Parents page) and keeps a watch log on the TV, which the Parents page shows. Parents can bookmark a
 point in what is playing; the bookmark shows on the card while that title plays and jumps there when
-tapped, in apps that allow seeking (YouTube and Disney+ do, Plex does not). Bookmarks and the
+tapped, in apps that allow seeking (YouTube, Disney+ and Kodi do, the Plex app does not). Bookmarks and the
 Disney+ profile name are saved with the shortcuts. Shortcut links of the form
 `app:<package>` open an app by name, through the helper.
 
@@ -98,15 +98,35 @@ shortcut's **Start at** time works for any app that publishes a seekable media s
 the title's page and does not play by itself, and it ignores seeking from the helper. So for Plex
 links the phone presses OK (it picks the profile on the profile picker, plays a new title and resumes
 a part-watched one) until the helper reports Plex playing, at most three times. If Plex resumed part
-way, the phone presses Back, then Right and OK: the restart button beside Resume. Plex titles always
-start from the beginning.
+way, the phone presses Back, then Right and OK: the restart button beside Resume. In the Plex app,
+titles always start from the beginning.
+
+### Plex through Kodi
+
+With [Kodi](https://kodi.tv) and the PlexKodiConnect add-on on the TV, the helper plays Plex
+shortcuts in Kodi instead, using the item number in the shortcut's Plex link. Kodi starts a title by
+name, reports where it is, and jumps when asked, so Plex shortcuts get a Start at time and bookmarks
+work. A show plays on from the episode after the last one watched, with the next 50 queued. Without
+Kodi (or with an older helper) the phone falls back to the Plex app.
+
+The helper talks to Kodi on its JSON-RPC port 9090, which only answers apps on the TV itself and
+needs no password (Kodi's "Allow remote control from applications on this system", on by default).
+PlexKodiConnect jumps to where Plex last left a title; the helper asks it not to (`resume=0` in its
+play address) and jumps back if it does anyway. To set up Kodi:
+
+1. Install Kodi from the TV's app store.
+2. In Kodi, turn on Settings > System > Add-ons > Unknown sources.
+3. In Settings > File manager > Add source, add `https://croneter.github.io/pkc-source/`.
+4. In Add-ons > Install from zip file, choose that source and the `Kodi-Omega.STABLE` zip (for Kodi 21).
+5. In Add-ons > Install from repository > PlexKodiConnect, install PlexKodiConnect, restart Kodi and
+   sign in at plex.tv/link. It then copies the Plex library into Kodi.
 
 Disney+ opened from closed asks "Who's watching?". The helper's screen reader chooses the profile
 named on the Parents page, or the one already selected, and closes pop-ups such as film adverts
 (which open with Watch Trailer selected). For a title's link, the phone presses OK as a backup, as
 for YouTube, but waits while the helper's own press takes effect.
 
-Plex answers the screen reader's presses but ignores them, so Plex gets remote presses only. YouTube
+The Plex app answers the screen reader's presses but ignores them, so it gets remote presses only. YouTube
 draws its own screen, which the screen reader cannot see.
 
 YouTube opened from closed shows its account picker with the last account chosen, and plays the video

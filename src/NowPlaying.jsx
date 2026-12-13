@@ -7,6 +7,7 @@ export const APP_NAMES = {
   'com.google.android.youtube.tv': 'YouTube',
   'com.google.android.youtube.tvkids': 'YouTube Kids',
   'com.plexapp.android': 'Plex',
+  'org.xbmc.kodi': 'Kodi',
   'com.disney.disneyplus': 'Disney+',
   'com.netflix.ninja': 'Netflix',
   'com.amazon.amazonvideo.livingroom': 'Prime Video',
