@@ -26,7 +26,7 @@ internal class TvBridge(
     )
     // The TV helper has its own line, so a slow answer about playback never holds up a button.
     private val helperExecutor = ThreadPoolExecutor(
-        1, 1, 0, TimeUnit.SECONDS, ArrayBlockingQueue(2)
+        1, 1, 0, TimeUnit.SECONDS, ArrayBlockingQueue(4)
     )
     // Each launch bumps this, so pressing play for an earlier Plex title stops.
     private val launches = AtomicInteger()
@@ -56,7 +56,15 @@ internal class TvBridge(
                 return askHelper(reply, id, "seek", ms)
             }
             "play", "pause" -> return askHelper(reply, id, request.getString("command"), 0)
+            "art" -> return askHelper(reply, id, "art", 0)
+            "history" -> return askHelper(reply, id, "history", 0)
+            "launch" -> (request.opt("link") as? String)?.takeIf { appTarget.matches(it) }?.let { target ->
+                // A shortcut to an app with no link: the helper on the TV opens it by name.
+                return askHelper(reply, id, "open", 0, target)
+            }
         }
+        // The name to choose on an app's profile picker, if the parent set one.
+        val profile = (request.opt("profile") as? String)?.trim()?.takeIf { it.length <= 60 && '|' !in it }.orEmpty()
         val startMs = milliseconds(request.opt("startMs")) ?: 0L
         val link = if (request.opt("command") == "launch") request.opt("link") as? String else null
         val isPlex = link?.let(plexLink::matches) == true
@@ -101,10 +109,10 @@ internal class TvBridge(
                         val launch = launches.incrementAndGet()
                         val helperCode = settings.getString(HELPER_CODE_KEY, null)
                         if (isPlex && helperCode != null) {
-                            playPlexFromStart(host, paired, helperCode, launch)
+                            playPlexFromStart(host, paired, helperCode, launch, profile)
                         } else if (isYouTube && helperCode != null) {
                             if (startMs > 0) result = startLater(host, startMs, result)
-                            playYouTube(host, paired, helperCode, launch)
+                            playYouTube(host, paired, helperCode, launch, profile)
                         } else if (startMs > 0) {
                             result = startLater(host, startMs, result)
                         }
@@ -114,6 +122,10 @@ internal class TvBridge(
                     postToUi(Runnable { send(reply, id, error = error.message) })
                 } catch (error: WrongTvException) {
                     postToUi(Runnable { send(reply, id, error = error.message) })
+                } catch (_: javax.net.ssl.SSLException) {
+                    // The TV answered but refused this phone: it has forgotten the pairing.
+                    drop()
+                    postToUi(Runnable { send(reply, id, error = "The TV has forgotten this phone. Hold Parents, tap Choose TV and pair again.") })
                 } catch (_: IOException) {
                     drop()
                     postToUi(Runnable { send(reply, id, error = "Could not reach the TV. Check that it is on and on this Wi-Fi.") })
@@ -131,10 +143,14 @@ internal class TvBridge(
      * Back returns to the page with Resume chosen, and Right then OK is the restart button beside
      * it. (Plex ignores seeking through its media session, so the helper cannot move it.)
      */
-    private fun playPlexFromStart(host: String, paired: String, code: String, launch: Int) {
+    private fun playPlexFromStart(host: String, paired: String, code: String, launch: Int, profile: String) {
         Thread({
             try {
-                val playing = pressUntilPlaying(host, paired, code, launch, PLEX_APP, PLEX_FIRST_WAIT_MS, PLEX_NEXT_WAIT_MS)
+                // With its screen reader on, the helper chooses the profile and presses restart (or
+                // play) by name. Remote presses stay as the backup, later, in case it cannot.
+                val screen = guide(host, code, "$PLEX_APP|$profile|restart")
+                val firstWait = if (screen) PLEX_GUIDED_WAIT_MS else PLEX_FIRST_WAIT_MS
+                val playing = pressUntilPlaying(host, paired, code, launch, PLEX_APP, firstWait, PLEX_NEXT_WAIT_MS)
                 val position = playing?.let { milliseconds(it.opt("positionMs")) } ?: return@Thread
                 if (position < PLEX_RESUMED_MS) return@Thread
                 if (!pressIn(host, paired, launch, PLEX_APP, BACK_KEY)) return@Thread
@@ -154,14 +170,22 @@ internal class TvBridge(
      * YouTube opened from closed shows its account picker, with the last account chosen; OK picks
      * it and the video then plays. Opened already, it plays straight away and nothing is pressed.
      */
-    private fun playYouTube(host: String, paired: String, code: String, launch: Int) {
+    private fun playYouTube(host: String, paired: String, code: String, launch: Int, profile: String) {
         Thread({
             try {
+                if (profile.isNotBlank()) guide(host, code, "$YOUTUBE_APP|$profile|")
                 pressUntilPlaying(host, paired, code, launch, YOUTUBE_APP, YOUTUBE_FIRST_WAIT_MS, YOUTUBE_NEXT_WAIT_MS)
             } catch (_: InterruptedException) {
             } catch (_: Exception) {
             }
         }, "youtube-play").apply { isDaemon = true }.start()
+    }
+
+    /** Asks the helper to guide the app on screen; true when its screen reader is on. */
+    private fun guide(host: String, code: String, task: String): Boolean = try {
+        HelperClient.call(host, code, "guide", 0, task).optBoolean("screen")
+    } catch (_: IOException) {
+        false
     }
 
     /**
@@ -213,7 +237,7 @@ internal class TvBridge(
         return if (skipped == null) status else JSONObject(status).put("startSkipped", skipped).toString()
     }
 
-    private fun askHelper(reply: JavaScriptReplyProxy, id: String, command: String, ms: Long) {
+    private fun askHelper(reply: JavaScriptReplyProxy, id: String, command: String, ms: Long, arg: String = "") {
         val host = settings.getString(HOST_KEY, null)
         val code = settings.getString(HELPER_CODE_KEY, null)
         if (command == "now" && (host == null || code == null)) {
@@ -228,8 +252,13 @@ internal class TvBridge(
         try {
             helperExecutor.execute {
                 val (result, error) = try {
-                    val answer = HelperClient.call(host, code, command, ms)
-                    (if (command == "now") playing(answer) else "") to null
+                    val answer = HelperClient.call(host, code, command, ms, arg)
+                    when (command) {
+                        "now" -> playing(answer)
+                        "art" -> art(answer)
+                        "history" -> history(answer)
+                        else -> ""
+                    } to null
                 } catch (failure: HelperClient.HelperException) {
                     if (command == "now") {
                         JSONObject().put("available", false).put("reason", failure.reason)
@@ -253,12 +282,41 @@ internal class TvBridge(
         val state = answer.optString("state")
         shown.put("state", if (state in setOf("playing", "paused", "loading", "seeking", "stopped")) state else "none")
         answer.optString("app").takeIf { packageName.matches(it) }?.let { shown.put("app", it) }
+        answer.optString("foreground").takeIf { packageName.matches(it) }?.let { shown.put("foreground", it) }
+        answer.optString("mediaId").takeIf { it.isNotBlank() }?.let { shown.put("mediaId", it.take(300)) }
+        answer.optString("mediaUri").takeIf { it.isNotBlank() }?.let { shown.put("mediaUri", it.take(300)) }
+        answer.optString("artId").takeIf { hexId.matches(it) }?.let { shown.put("artId", it) }
         answer.optString("title").takeIf { it.isNotBlank() }?.let { shown.put("title", it.take(200)) }
         answer.optString("subtitle").takeIf { it.isNotBlank() }?.let { shown.put("subtitle", it.take(200)) }
         milliseconds(answer.opt("positionMs"))?.let { shown.put("positionMs", it) }
         milliseconds(answer.opt("durationMs"))?.let { shown.put("durationMs", it) }
         shown.put("canSeek", answer.optBoolean("canSeek"))
         return shown.toString()
+    }
+
+    /** The cover picture as something the page can show: a JPEG data address or an https one. */
+    private fun art(answer: JSONObject): String {
+        val shown = JSONObject()
+        answer.optString("jpeg").takeIf { it.isNotBlank() && it.length < 400_000 && base64.matches(it) }
+            ?.let { shown.put("src", "data:image/jpeg;base64,$it") }
+            ?: answer.optString("url").takeIf { it.startsWith("https://") && it.length <= 1000 && it.none(Char::isWhitespace) }
+                ?.let { shown.put("src", it) }
+        return shown.toString()
+    }
+
+    private fun history(answer: JSONObject): String {
+        val entries = org.json.JSONArray()
+        val given = answer.optJSONArray("entries") ?: org.json.JSONArray()
+        for (i in 0 until minOf(given.length(), 300)) {
+            val item = given.optJSONObject(i) ?: continue
+            val app = item.optString("app").takeIf { packageName.matches(it) } ?: continue
+            val title = item.optString("title").takeIf { it.isNotBlank() }?.take(200) ?: continue
+            val start = milliseconds(item.opt("start")) ?: (item.opt("start") as? Number)?.toLong() ?: continue
+            val end = (item.opt("end") as? Number)?.toLong()?.takeIf { it >= start } ?: continue
+            entries.put(JSONObject().put("app", app).put("title", title).put("start", start).put("end", end)
+                .apply { item.optString("subtitle").takeIf { it.isNotBlank() }?.let { put("subtitle", it.take(200)) } })
+        }
+        return entries.toString()
     }
 
     private fun status(tv: TvSession, name: String): String {
@@ -323,6 +381,9 @@ internal class TvBridge(
         const val HELPER_CODE_KEY = "helper_code"
         private const val MAX_MS = 48L * 60 * 60 * 1000
         private val packageName = Regex("[A-Za-z][\\w.]{0,150}")
+        private val appTarget = Regex("app:[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+")
+        private val hexId = Regex("[0-9a-f]{1,16}")
+        private val base64 = Regex("[A-Za-z0-9+/=]+")
 
         /** A whole number of milliseconds from the page or the helper, up to two days. */
         fun milliseconds(value: Any?): Long? {
@@ -340,6 +401,8 @@ internal class TvBridge(
         private const val AUTO_PRESSES = 3
         // Measured on an onn 4K Pro: Plex's page is ready 6 to 11 seconds after a cold start.
         private const val PLEX_FIRST_WAIT_MS = 9_000L
+        // When the helper's screen reader is guiding Plex, wait longer before pressing anything.
+        private const val PLEX_GUIDED_WAIT_MS = 16_000L
         private const val PLEX_NEXT_WAIT_MS = 7_000L
         private const val YOUTUBE_FIRST_WAIT_MS = 6_000L
         private const val YOUTUBE_NEXT_WAIT_MS = 5_000L

@@ -1,13 +1,20 @@
 // Shortcut rules shared by the remote, the parent page and the Cloudflare Worker.
 
 export const MAX_SHORTCUTS = 100;
+export const MAX_BOOKMARKS = 300;
+
+export const PLEX_APP = 'com.plexapp.android';
+export const YOUTUBE_APP = 'com.google.android.youtube.tv';
 
 export const COMMON_APPS = [
   { name: 'Disney+', link: 'https://www.disneyplus.com' },
   { name: 'Paramount+', link: 'https://www.paramountplus.com' },
   { name: 'YouTube', link: 'https://www.youtube.com' },
   { name: 'Netflix', link: 'https://www.netflix.com/title' },
-  { name: 'Prime Video', link: 'https://app.primevideo.com' }
+  { name: 'Prime Video', link: 'https://app.primevideo.com' },
+  // Opened by name on the TV, by Toddler TV Helper: for apps with no web address.
+  { name: 'PBS Kids (needs the TV helper)', link: 'app:org.pbskids.video' },
+  { name: 'YouTube Kids (needs the TV helper)', link: 'app:com.google.android.youtube.tvkids' }
 ];
 
 const youTubeLink = id => `https://www.youtube.com/watch?v=${id}`;
@@ -177,7 +184,17 @@ export function formatStartTime(seconds) {
 
 const MAX_START = 48 * 60 * 60;
 
-export const isTvLink = link => /^https:\/\/\S+$/.test(link) || PLEX_LINK.test(link);
+// app:<package> opens an app by name, which only Toddler TV Helper on the TV can do.
+const APP_LINK = /^app:[A-Za-z]\w*(\.[A-Za-z]\w*)+$/;
+
+export const isTvLink = link => /^https:\/\/\S+$/.test(link) || PLEX_LINK.test(link) || APP_LINK.test(link);
+
+/** Which TV app a shortcut's link opens, when the remote can tell. */
+export function appOfLink(link) {
+  if (PLEX_LINK.test(link)) return PLEX_APP;
+  if (parseYouTubeId(link) || /^https:\/\/(www\.)?youtube\.com\/?$/.test(link)) return YOUTUBE_APP;
+  return APP_LINK.test(link) ? link.slice(4) : null;
+}
 
 export function shortcutImage({ link, image }) {
   if (image) return image;
@@ -224,6 +241,50 @@ export function normalizeShortcut(item) {
   }
   if (start > 0) shortcut.start = start;
   return shortcut;
+}
+
+const PACKAGE = /^[A-Za-z]\w*(\.[A-Za-z]\w*)+$/;
+
+/**
+ * A point in a title that the toddler can jump to. The title is known by what the TV helper reports
+ * as playing: the app and the title, as the app names it.
+ */
+export function normalizeBookmark(item) {
+  if (!item || typeof item !== 'object') throw new Error('Invalid bookmark.');
+  const bookmark = {
+    id: text(item.id, 64), app: text(item.app, 150), title: text(item.title, 200), label: text(item.label, 40)
+  };
+  if (!/^[\w-]+$/.test(bookmark.id)) throw new Error('A bookmark has an invalid ID.');
+  if (!PACKAGE.test(bookmark.app) || !bookmark.title) throw new Error('A bookmark is missing its show.');
+  if (!bookmark.label) throw new Error('Every bookmark needs a name.');
+  if (!Number.isInteger(item.ms) || item.ms < 0 || item.ms > MAX_START * 1000) {
+    throw new Error(`The time for "${bookmark.label}" is not one the remote can use.`);
+  }
+  bookmark.ms = item.ms;
+  return bookmark;
+}
+
+export function normalizeBookmarks(list = []) {
+  if (!Array.isArray(list)) throw new Error('Expected a list of bookmarks.');
+  if (list.length > MAX_BOOKMARKS) throw new Error(`You can save up to ${MAX_BOOKMARKS} bookmarks.`);
+  const bookmarks = list.map(normalizeBookmark);
+  if (new Set(bookmarks.map(({ id }) => id)).size !== bookmarks.length) throw new Error('Two bookmarks have the same ID.');
+  return bookmarks;
+}
+
+/** The profile to choose when an app asks who is watching: app package to profile name. */
+export function normalizeProfiles(profiles = {}) {
+  if (!profiles || typeof profiles !== 'object' || Array.isArray(profiles)) throw new Error('Invalid profile names.');
+  const entries = Object.entries(profiles);
+  if (entries.length > 20) throw new Error('Too many profile names.');
+  const result = {};
+  for (const [app, name] of entries) {
+    if (!PACKAGE.test(app)) throw new Error('A profile name is for an unknown app.');
+    const trimmed = text(name, 60);
+    if (trimmed.includes('|')) throw new Error('Profile names cannot contain |.');
+    if (trimmed) result[app] = trimmed;
+  }
+  return result;
 }
 
 export function normalizeShortcuts(list) {

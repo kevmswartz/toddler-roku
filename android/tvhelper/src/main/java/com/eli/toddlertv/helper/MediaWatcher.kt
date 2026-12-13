@@ -11,7 +11,9 @@ class MediaWatcher : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        if (server == null) server = HelperServer(applicationContext, Media(applicationContext)).also { it.start() }
+        if (server == null) {
+            server = HelperServer(applicationContext, Media(applicationContext), History(applicationContext)).also { it.start() }
+        }
     }
 
     override fun onListenerDisconnected() {

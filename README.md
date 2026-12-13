@@ -79,8 +79,19 @@ Set it up once:
 2. From the computer: `adb connect <tv-ip>`, then `adb install toddler-tv-helper.apk`.
 3. Give it media access (Google TV has no screen for this):
    `adb shell cmd notification allow_listener com.eli.toddlertv.helper/com.eli.toddlertv.helper.MediaWatcher`
-4. Open **Toddler TV Helper** on the TV. It says Ready and shows a code.
-5. On the phone, hold **Parents**, tap **Connect TV helper** and type the code.
+4. Switch on its screen reader, which lets it choose profiles and press buttons by name, answer
+   "Are you still watching?" and open apps by name:
+   `adb shell settings put secure enabled_accessibility_services com.eli.toddlertv.helper/com.eli.toddlertv.helper.ScreenWatcher`
+   then `adb shell settings put secure accessibility_enabled 1`.
+5. Open **Toddler TV Helper** on the TV. It says Ready and shows a code.
+6. On the phone, hold **Parents**, tap **Connect TV helper** and type the code.
+
+The helper also sends cover art for the Now playing card (on the main screen, the remote and the
+Parents page) and keeps a watch log on the TV, which the Parents page shows. Parents can bookmark a
+point in what is playing; the bookmark shows on the card while that title plays and jumps there when
+tapped, in apps that allow seeking (YouTube does, Plex does not). Bookmarks and the profile names
+to choose in Plex and YouTube are saved with the shortcuts. Shortcut links of the form
+`app:<package>` open an app by name, through the helper.
 
 The remote then shows the title, play or pause, and a seek bar when an app allows seeking. A
 shortcut's **Start at** time works for any app that publishes a seekable media session. Plex opens
@@ -97,7 +108,11 @@ YouTube playing; when YouTube was already open, the video plays at once and noth
 ## Pair with a TV
 
 Put the phone on the same Wi-Fi as the TV, hold **Parents**, tap **Choose TV**, pick the TV and type
-the six-character code it shows.
+the six-character code it shows. Each phone pairs on its own, and several can use the TV at once.
+
+The TV keeps one pairing per certificate name. Before app 2.4.0 every phone's certificate was named
+"Toddler Remote", so pairing one phone made the TV forget another. Now a phone the TV does not know
+gets a certificate with a name of its own before it pairs; a phone that still works keeps its pairing.
 
 To check the protocol code against a real TV from a computer, see `talksToARealTv` in
 `android/app/src/test/`.

@@ -23,13 +23,28 @@ import kotlin.math.abs
  * Answers the phone app on the local network, one short request at a time: one line of JSON in,
  * one line out. Every request must be signed with the code the TV shows.
  */
-internal class HelperServer(private val context: Context, private val media: Media) : Closeable {
+internal class HelperServer(
+    private val context: Context,
+    private val media: Media,
+    private val history: History
+) : Closeable {
     @Volatile private var closed = false
     @Volatile private var socket: ServerSocket? = null
     private val seen = LinkedHashMap<String, Long>()
     private val main = Handler(Looper.getMainLooper())
 
     fun start() {
+        // Every few seconds, note what is playing for the watch log.
+        thread(name = "helper-history", isDaemon = true) {
+            while (!closed) {
+                try {
+                    onMain { media.nowPlaying() }?.let { (app, title, subtitle) -> history.saw(app, title, subtitle) }
+                } catch (_: Exception) {
+                }
+                Thread.sleep(History.TICK_MS)
+            }
+            history.save()
+        }
         thread(name = "helper-server", isDaemon = true) {
             while (!closed) {
                 val listening = try {
@@ -86,14 +101,20 @@ internal class HelperServer(private val context: Context, private val media: Med
         val time = request.optLong("time", 0)
         val nonce = request.optString("nonce")
         val signature = request.optString("sig")
-        if (!nonceShape.matches(nonce) || ms !in 0..MAX_MS) return refuse("bad", "The helper could not read that request.")
+        val arg = request.optString("arg", "")
+        if (!nonceShape.matches(nonce) || ms !in 0..MAX_MS || arg.length > HelperLink.MAX_ARG) {
+            return refuse("bad", "The helper could not read that request.")
+        }
 
         val now = System.currentTimeMillis()
         if (abs(now - time) > HelperLink.MAX_CLOCK_GAP_MS) {
             return refuse("clock", "The phone and TV clocks disagree. Set both to set the time automatically.")
         }
-        val expected = HelperLink.sign(HelperCode.get(context), command, ms, time, nonce)
-        if (!HelperLink.matches(expected, signature)) {
+        val code = HelperCode.get(context)
+        val expected = HelperLink.sign(code, command, ms, arg, time, nonce)
+        // Phone app 2.3.2 and older sign without the text field, and never send one.
+        val older = arg.isEmpty() && HelperLink.matches(HelperLink.signOlder(code, command, ms, time, nonce), signature)
+        if (!HelperLink.matches(expected, signature) && !older) {
             Thread.sleep(1_000)
             return refuse("code", "The helper code does not match. Hold Parents and tap Connect TV helper.")
         }
@@ -102,7 +123,16 @@ internal class HelperServer(private val context: Context, private val media: Med
 
         return when (command) {
             "now" -> onMain { media.describe(media.current()) }
-            "seek" -> if (onMain { media.seek(ms) }) done() else refuse("seek", "This app does not let the remote move playback.")
+            "art" -> media.art(onMain { media.current() })
+            "history" -> history.describe()
+            "seek" -> if (onMain { media.seek(ms) }) done()
+                else refuse("seek", "This app does not let the remote move playback.")
+            "open" -> if (Opener.open(context, arg)) done() else refuse("open", "The TV would not open that.")
+            "guide" -> {
+                // After the phone opens a title: get past profile pickers and press play, by name.
+                ScreenWatcher.guide(arg)
+                done().put("screen", ScreenWatcher.running)
+            }
             "play" -> if (onMain { media.play() }) done() else refuse("none", "Nothing is playing.")
             "pause" -> if (onMain { media.pause() }) done() else refuse("none", "Nothing is playing.")
             "startAt" -> {

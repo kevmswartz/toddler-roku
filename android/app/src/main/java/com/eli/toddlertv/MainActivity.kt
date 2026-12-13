@@ -259,7 +259,10 @@ class MainActivity : Activity() {
             var known: Certificate? = null
             try {
                 known = TvSession(TvIdentity.context, device.ip).use { it.serverCertificate }
-            } catch (_: IOException) {
+            } catch (error: IOException) {
+                // The TV does not know this phone. A certificate named like every other phone's
+                // would make the TV forget one of them on pairing, so get one of its own first.
+                if (error is javax.net.ssl.SSLException && TvIdentity.hasSharedName) TvIdentity.renew()
                 try {
                     pairing = TvPairing(TvIdentity.context, device.ip, TvIdentity.certificate)
                 } catch (_: IOException) {

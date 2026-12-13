@@ -196,12 +196,16 @@ internal class WrongCodeException : IOException("That code does not match.")
  * A connection for sending buttons and links. A reader thread answers the TV's pings,
  * without which the TV hangs up within seconds.
  */
+/** The TV hung up on this phone's certificate: it does not know this phone, or has forgotten it. */
+internal class NotPairedException : javax.net.ssl.SSLException("The TV does not know this phone.")
+
 internal class TvSession(context: SSLContext, host: String) : Closeable {
     private val link = Link(context, host, REMOTE_PORT)
     private val started = CountDownLatch(1)
 
     @Volatile var alive = true
         private set
+    @Volatile private var refusal: IOException? = null
     val serverCertificate: Certificate = link.serverCertificate
 
     // What the TV has told us about itself. Null until it says.
@@ -218,9 +222,11 @@ internal class TvSession(context: SSLContext, host: String) : Closeable {
 
     init {
         Thread({ read() }, "tv-session").apply { isDaemon = true }.start()
-        if (!started.await(6, TimeUnit.SECONDS) || !alive) {
+        val answered = started.await(6, TimeUnit.SECONDS)
+        if (!answered || !alive) {
             close()
-            // An unpaired device gets hung up on here.
+            // An unpaired device gets hung up on here, at once. Silence is a TV that is busy or gone.
+            if (answered || refusal is javax.net.ssl.SSLException) throw NotPairedException()
             throw IOException("The TV did not accept the connection.")
         }
     }
@@ -230,8 +236,9 @@ internal class TvSession(context: SSLContext, host: String) : Closeable {
             // The TV pings every few seconds, so this much silence means it is gone.
             link.socket.soTimeout = 16000
             while (alive) handle(Proto.parse(link.receive()))
-        } catch (_: IOException) {
+        } catch (error: IOException) {
             // Closed, asleep or out of range. The next command connects again.
+            if (started.count > 0) refusal = error
         } finally {
             close()
             started.countDown()

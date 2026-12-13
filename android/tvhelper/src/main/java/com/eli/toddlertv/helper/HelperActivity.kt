@@ -56,6 +56,17 @@ class HelperActivity : Activity() {
             status.text = "One more step. With adb connected to this TV, run this once from a computer:\n\n" +
                 "adb shell cmd notification allow_listener ${watcher.flattenToString()}"
         }
+        if (allowed) {
+            val screen = ComponentName(this, ScreenWatcher::class.java).flattenToString()
+            status.text = if (ScreenWatcher.running) {
+                "Ready. The phone app can see what is playing and move it. The screen reader is on, so it " +
+                    "can choose profiles and press play by name."
+            } else {
+                "Ready. For choosing profiles and pressing play by name, also switch on the screen reader " +
+                    "from a computer with adb:\n\nadb shell settings put secure enabled_accessibility_services $screen\n" +
+                    "adb shell settings put secure accessibility_enabled 1"
+            }
+        }
         code.text = "Code for the phone app: ${HelperLink.display(HelperCode.get(this))}"
     }
 

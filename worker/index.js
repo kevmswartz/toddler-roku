@@ -1,7 +1,7 @@
 import { normalizePassphrase } from '../shared/passphrase.js';
-import { normalizeShortcuts } from '../shared/shortcuts.js';
+import { normalizeBookmarks, normalizeProfiles, normalizeShortcuts } from '../shared/shortcuts.js';
 
-const MAX_BODY = 64 * 1024;
+const MAX_BODY = 256 * 1024;
 
 function json(data, status = 200, headers = {}) {
   return Response.json(data, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
@@ -57,13 +57,21 @@ async function handle(request, env) {
     await limit(env.SAVE_LIMIT, request);
     const key = await configKey(request);
     const body = await readJson(request);
-    let shortcuts;
+    // A page from before bookmarks sends only shortcuts: keep what it does not know about.
+    const before = body?.bookmarks === undefined || body?.profiles === undefined
+      ? await env.SHORTCUTS.get(key, 'json') ?? {}
+      : {};
+    let saved;
     try {
-      shortcuts = normalizeShortcuts(body?.shortcuts);
+      saved = {
+        shortcuts: normalizeShortcuts(body?.shortcuts),
+        bookmarks: normalizeBookmarks(body?.bookmarks ?? before.bookmarks),
+        profiles: normalizeProfiles(body?.profiles ?? before.profiles),
+        updatedAt: new Date().toISOString()
+      };
     } catch (error) {
       throw new HttpError(400, error.message);
     }
-    const saved = { shortcuts, updatedAt: new Date().toISOString() };
     await env.SHORTCUTS.put(key, JSON.stringify(saved));
     return json(saved);
   }

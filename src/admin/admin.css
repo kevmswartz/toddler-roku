@@ -60,3 +60,15 @@ dialog form .primary-button { width: 100%; margin-top: 20px; }
 .text-button { padding-inline: 6px; background: none; color: var(--muted); font-size: 14px; }
 label.check { display: flex; align-items: center; gap: 10px; }
 label.check input { width: 22px; min-height: 22px; margin: 0; accent-color: var(--violet); }
+
+.card-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.log-day { min-width: 0; margin-top: 14px; }
+.log-day h3 { margin: 0 0 6px; font: 700 14px/1.3 var(--display); }
+.log-day h3 small { margin-left: 6px; color: var(--muted); font-weight: 400; }
+.log-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 0; padding: 0; list-style: none; }
+.log-list li { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.log-list time { width: 64px; flex: none; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.log-list span { flex: 1; min-width: 0; }
+.log-list strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.log-list span small { display: block; color: var(--muted); font-size: 12px; }
+.log-list > li > small { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }

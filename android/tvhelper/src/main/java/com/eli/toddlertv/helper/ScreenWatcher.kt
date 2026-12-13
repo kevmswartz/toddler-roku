@@ -1,0 +1,161 @@
+package com.eli.toddlertv.helper
+
+import android.accessibilityservice.AccessibilityService
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+
+/**
+ * The helper's screen reader (an accessibility service, switched on over adb). It knows which app
+ * is on screen, answers "Are you still watching?" and, after the phone opens a title, chooses the
+ * profile and presses the right button by name instead of guessing with remote presses. Apps that
+ * draw their own screen (YouTube) show it nothing, so the phone keeps its remote presses as backup.
+ */
+class ScreenWatcher : AccessibilityService() {
+    private val main = Handler(Looper.getMainLooper())
+    private val scanSoon = Runnable { scan() }
+    private var answeredAt = 0L
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            event.packageName?.toString()?.takeIf { it !in NOT_APPS }?.let { foreground = it }
+        }
+        main.removeCallbacks(scanSoon)
+        main.postDelayed(scanSoon, SCAN_DELAY_MS)
+    }
+
+    override fun onInterrupt() {}
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
+    private fun scan() {
+        val root = rootInActiveWindow ?: return
+        val nodes = collect(root)
+        val now = SystemClock.elapsedRealtime()
+
+        if (now - answeredAt > ANSWER_AGAIN_MS && nodes.any { STILL_WATCHING.containsMatchIn(label(it)) }) {
+            nodes.firstOrNull { label(it).lowercase() in KEEP_WATCHING }?.let { if (click(it)) answeredAt = now }
+        }
+
+        val task = guide ?: return
+        if (now > task.until) {
+            guide = null
+            return
+        }
+        if (root.packageName?.toString() != task.app) return
+        if (task.profile.isNotBlank()) {
+            nodes.firstOrNull { label(it).equals(task.profile, ignoreCase = true) }?.let {
+                if (now - task.profileAt > PRESS_AGAIN_MS && click(it)) task.profileAt = now
+            }
+        }
+        if (task.restart && !task.restarted) {
+            // A title watched part way has a restart button; one never started has only Play.
+            (nodes.firstOrNull { RESTART.matches(label(it)) } ?: nodes.firstOrNull { PLAY.matches(label(it)) })
+                ?.let { if (click(it)) task.restarted = true }
+        }
+    }
+
+    /** Moves a seek bar the app shows on screen, for apps that ignore seeking from the helper. */
+    private fun seekOnScreen(app: String, ms: Long, durationMs: Long?): Boolean {
+        val root = rootInActiveWindow ?: return false
+        if (root.packageName?.toString() != app) return false
+        val bar = collect(root).firstOrNull { it.rangeInfo != null && it.rangeInfo.max > it.rangeInfo.min } ?: return false
+        val range = bar.rangeInfo
+        val span = range.max - range.min
+        val value = when {
+            durationMs == null || durationMs <= 0 -> return false
+            kotlin.math.abs(span - durationMs) < durationMs * 0.05f -> range.min + ms.toFloat()
+            kotlin.math.abs(span - durationMs / 1000f) < durationMs / 1000f * 0.05f -> range.min + ms / 1000f
+            else -> range.min + span * ms / durationMs.toFloat()
+        }
+        val arguments = Bundle().apply { putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, value) }
+        return bar.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, arguments)
+    }
+
+    private fun collect(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
+        val found = ArrayList<AccessibilityNodeInfo>()
+        val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+        while (queue.isNotEmpty() && found.size < MAX_NODES) {
+            val node = queue.removeFirst()
+            found += node
+            for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
+        }
+        return found
+    }
+
+    private fun label(node: AccessibilityNodeInfo): String =
+        (node.contentDescription ?: node.text)?.toString()?.trim().orEmpty()
+
+    /** Clicks [node], or the nearest parent that can be clicked. */
+    private fun click(node: AccessibilityNodeInfo): Boolean {
+        var target: AccessibilityNodeInfo? = node
+        repeat(4) {
+            val current = target ?: return false
+            if (current.isClickable && current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            target = current.parent
+        }
+        return false
+    }
+
+    private class Guide(val app: String, val profile: String, val restart: Boolean, val until: Long) {
+        var profileAt = 0L
+        var restarted = false
+    }
+
+    companion object {
+        @Volatile private var instance: ScreenWatcher? = null
+        @Volatile private var guide: Guide? = null
+        @Volatile var foreground: String? = null
+            private set
+
+        val running: Boolean get() = instance != null
+
+        private const val SCAN_DELAY_MS = 300L
+        private const val GUIDE_MS = 45_000L
+        private const val GUIDE_SCAN_MS = 1_000L
+        private const val PRESS_AGAIN_MS = 3_000L
+        private const val ANSWER_AGAIN_MS = 10_000L
+        private const val MAX_NODES = 600
+        private val NOT_APPS = setOf("com.android.systemui", "android")
+        private val STILL_WATCHING = Regex("still watching|continue watching\\?|still there\\?", RegexOption.IGNORE_CASE)
+        private val KEEP_WATCHING = setOf("continue watching", "keep watching", "yes", "continue", "i'm still here", "i’m still here")
+        private val PLAY = Regex("play( movie| episode)?", RegexOption.IGNORE_CASE)
+        private val RESTART = Regex("play from (the )?(start|beginning)|restart|start over|play from start", RegexOption.IGNORE_CASE)
+
+        /** Apps whose seek bar the screen reader has been seen to move. */
+        private val SEEK_ON_SCREEN = setOf<String>()
+
+        /** [arg] is "app|profile|restart": choose the profile by name, then press restart if asked. */
+        fun guide(arg: String) {
+            val parts = arg.split('|')
+            val app = parts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: return
+            guide = Guide(app, parts.getOrNull(1).orEmpty().trim(), parts.getOrNull(2) == "restart",
+                SystemClock.elapsedRealtime() + GUIDE_MS)
+            val watcher = instance ?: return
+            // Screens do not always announce themselves; look every second while guiding.
+            watcher.main.post(object : Runnable {
+                override fun run() {
+                    val task = guide ?: return
+                    watcher.scan()
+                    if (SystemClock.elapsedRealtime() < task.until) watcher.main.postDelayed(this, GUIDE_SCAN_MS)
+                }
+            })
+        }
+
+        fun canSeek(app: String): Boolean = running && app in SEEK_ON_SCREEN
+
+        fun seek(app: String, ms: Long, durationMs: Long?): Boolean =
+            app in SEEK_ON_SCREEN && instance?.seekOnScreen(app, ms, durationMs) == true
+    }
+}

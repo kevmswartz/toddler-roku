@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DEFAULT_SHORTCUTS, normalizeShortcuts } from '../shared/shortcuts.js';
+import { DEFAULT_SHORTCUTS, normalizeBookmarks, normalizeProfiles, normalizeShortcuts } from '../shared/shortcuts.js';
 
 const CONFIG_KEY = 'troku_config';
 const PASSPHRASE_KEY = 'troku_passphrase';
@@ -13,15 +13,19 @@ export function setPassphrase(phrase) {
 
 export function readConfig() {
   try {
-    const { shortcuts, updatedAt } = JSON.parse(localStorage.getItem(CONFIG_KEY));
-    return { shortcuts: normalizeShortcuts(shortcuts), updatedAt };
+    return normalizeConfig(JSON.parse(localStorage.getItem(CONFIG_KEY)));
   } catch {
-    return { shortcuts: DEFAULT_SHORTCUTS, updatedAt: '' };
+    return { shortcuts: DEFAULT_SHORTCUTS, bookmarks: [], profiles: {}, updatedAt: '' };
   }
 }
 
-export function storeConfig({ shortcuts, updatedAt }) {
-  const config = { shortcuts: normalizeShortcuts(shortcuts), updatedAt };
+const normalizeConfig = ({ shortcuts, bookmarks, profiles, updatedAt }) => ({
+  shortcuts: normalizeShortcuts(shortcuts), bookmarks: normalizeBookmarks(bookmarks),
+  profiles: normalizeProfiles(profiles), updatedAt
+});
+
+export function storeConfig(saved) {
+  const config = normalizeConfig(saved);
   localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
   return config;
 }
@@ -47,7 +51,7 @@ async function api(phrase, method, body) {
 }
 
 export const loadConfig = phrase => api(phrase, 'GET');
-export const saveConfig = (phrase, shortcuts) => api(phrase, 'PUT', { shortcuts });
+export const saveConfig = (phrase, { shortcuts, bookmarks, profiles }) => api(phrase, 'PUT', { shortcuts, bookmarks, profiles });
 
 // Shows this device's copy at once, then picks up newer changes whenever the remote comes into view.
 export function useConfig() {

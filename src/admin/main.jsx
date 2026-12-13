@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowDown, ArrowDownToLine, ArrowUp, CloudDownload, CloudUpload, Dices, Eye, EyeOff, Pencil, Play, Plus, RefreshCw, Trash2, Tv, X
+  ArrowDown, ArrowDownToLine, ArrowUp, Bookmark, CloudDownload, CloudUpload, Dices, Eye, EyeOff, History, Pencil, Play, Plus,
+  RefreshCw, Trash2, Tv, X
 } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/space-grotesk';
@@ -9,20 +10,21 @@ import '../remote/remote.css';
 import './admin.css';
 import { makePassphrase, normalizePassphrase } from '../../shared/passphrase.js';
 import {
-  COMMON_APPS, MAX_SHORTCUTS, formatStartTime, missingDefaults, normalizeShortcut, parsePlexLink, parseStartTime,
-  parseYouTubeId, plexLink
+  COMMON_APPS, MAX_BOOKMARKS, MAX_SHORTCUTS, PLEX_APP, YOUTUBE_APP, formatStartTime, isTvLink, missingDefaults,
+  normalizeBookmark, normalizeShortcut, parsePlexLink, parseStartTime, parseYouTubeId, plexLink
 } from '../../shared/shortcuts.js';
 import { BottomNav } from '../BottomNav.jsx';
 import { getPassphrase, loadConfig, readConfig, saveConfig, setPassphrase, storeConfig } from '../config.js';
 import { ShortcutPicture } from '../ShortcutPicture.jsx';
-import { chooseTv, inApp, pairHelper } from '../tvClient.js';
+import { NowPlaying, appName, clock } from '../NowPlaying.jsx';
+import { chooseTv, getHistory, inApp, pairHelper } from '../tvClient.js';
 import { apkUrl, newerApp, updateNow } from '../update.js';
 
 function Editor({ shortcut, onSave, onClose }) {
   const dialog = useRef(null);
   const isVideo = Boolean(parseYouTubeId(shortcut.link));
   const plex = shortcut.link.startsWith('plex://') ? parsePlexLink(shortcut.link) : null;
-  const [kind, setKind] = useState(plex ? 'plex' : shortcut.isNew || isVideo ? 'youtube' : 'link');
+  const [kind, setKind] = useState(shortcut.kind ?? (plex ? 'plex' : shortcut.isNew || isVideo ? 'youtube' : 'link'));
   const [error, setError] = useState('');
 
   useEffect(() => { dialog.current.showModal(); }, []);
@@ -68,6 +70,7 @@ function Editor({ shortcut, onSave, onClose }) {
         </button>
       </div>
       <form onSubmit={submit}>
+        {shortcut.hint && <p className="card-help">{shortcut.hint}</p>}
         <div className="segmented" role="group" aria-label="Shortcut type">
           <button type="button" aria-pressed={kind === 'youtube'} onClick={() => setKind('youtube')}>YouTube video</button>
           <button type="button" aria-pressed={kind === 'link'} onClick={() => setKind('link')}>App or show</button>
@@ -238,8 +241,133 @@ function DeviceCard({ onMessage }) {
   );
 }
 
+// The TV helper's list of what played on the TV, newest first.
+function WatchLog({ onMessage }) {
+  const [entries, setEntries] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    try {
+      setEntries(await getHistory());
+    } catch (failure) {
+      onMessage({ text: failure.message, error: true });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const day = time => new Date(time).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+  const days = [];
+  for (const entry of entries ?? []) {
+    const name = day(entry.start);
+    if (days.at(-1)?.name !== name) days.push({ name, entries: [] });
+    days.at(-1).entries.push(entry);
+  }
+
+  return (
+    <section className="side-card" aria-labelledby="log-heading">
+      <div className="card-heading">
+        <h2 id="log-heading">Watch log</h2>
+        <button className="soft-button" type="button" disabled={loading} onClick={load}>
+          <History aria-hidden="true" /> {loading ? 'Loading…' : entries ? 'Refresh' : 'Show'}
+        </button>
+      </div>
+      <p className="card-help">What played on the TV, kept by Toddler TV Helper on the TV.</p>
+      {entries?.length === 0 && <p className="card-help">Nothing yet.</p>}
+      {days.map(({ name, entries: list }) => (
+        <div key={name} className="log-day">
+          <h3>{name}</h3>
+          <ul className="log-list">
+            {list.map(entry => (
+              <li key={`${entry.start}-${entry.title}`}>
+                <time>{new Date(entry.start).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</time>
+                <span><strong>{entry.title}</strong><small>{[entry.subtitle, appName(entry.app)].filter(Boolean).join(' · ')}</small></span>
+                <small>{clock(entry.end - entry.start + 5000)}</small>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+// Saved points in a title, grouped by title. The toddler taps them on the Now playing card.
+function BookmarkList({ bookmarks, onChange }) {
+  if (bookmarks.length === 0) return null;
+  const titles = [];
+  for (const mark of [...bookmarks].sort((a, b) => a.title.localeCompare(b.title) || a.ms - b.ms)) {
+    const key = `${mark.app}|${mark.title}`;
+    if (titles.at(-1)?.key !== key) titles.push({ key, app: mark.app, title: mark.title, marks: [] });
+    titles.at(-1).marks.push(mark);
+  }
+  function rename(mark) {
+    const label = prompt('Bookmark name', mark.label)?.trim();
+    if (label) onChange(bookmarks.map(other => other === mark ? { ...mark, label: label.slice(0, 40) } : other));
+  }
+  return (
+    <section className="side-card" aria-labelledby="bookmarks-heading">
+      <h2 id="bookmarks-heading">Bookmarks</h2>
+      {titles.map(({ key, app, title, marks }) => (
+        <div key={key} className="log-day">
+          <h3>{title} <small>{appName(app)}</small></h3>
+          <ul className="log-list">
+            {marks.map(mark => (
+              <li key={mark.id}>
+                <time>{clock(mark.ms)}</time>
+                <span><strong>{mark.label}</strong></span>
+                <button className="icon-button" type="button" aria-label={`Rename ${mark.label}`} onClick={() => rename(mark)}>
+                  <Pencil aria-hidden="true" />
+                </button>
+                <button className="icon-button" type="button" aria-label={`Delete ${mark.label}`}
+                  onClick={() => onChange(bookmarks.filter(other => other !== mark))}><Trash2 aria-hidden="true" /></button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+// Who to choose when Plex or YouTube asks who is watching.
+function ProfilesCard({ profiles, onChange }) {
+  const field = (app, label) => (
+    <label>{label}
+      <input defaultValue={profiles[app] ?? ''} maxLength={60} placeholder="Leave blank to skip"
+        autoCapitalize="none" autoCorrect="off" spellCheck="false"
+        onChange={event => onChange({ ...profiles, [app]: event.target.value.replaceAll('|', '') })} />
+    </label>
+  );
+  return (
+    <section className="side-card" aria-labelledby="profiles-heading">
+      <h2 id="profiles-heading">Profiles</h2>
+      <p className="card-help">When an app asks who is watching, the TV helper picks this name.</p>
+      {field(PLEX_APP, 'Plex')}
+      {field(YOUTUBE_APP, 'YouTube')}
+    </section>
+  );
+}
+
+// A shortcut the parent finishes in the editor, from what the TV helper says is playing.
+function shortcutFrom(now) {
+  const link = [now.mediaUri, now.mediaId].find(value => value && isTvLink(value)) ?? '';
+  const base = { id: crypto.randomUUID(), isNew: true, label: now.title.slice(0, 40), emoji: '', image: '', link, hidden: false };
+  if (link) return { ...base, kind: parseYouTubeId(link) ? 'youtube' : 'link' };
+  if (now.app === YOUTUBE_APP) {
+    return { ...base, kind: 'youtube', hint: 'YouTube does not tell the TV which video this is. Find it on YouTube and paste its link.' };
+  }
+  if (now.app === PLEX_APP) {
+    return { ...base, kind: 'plex', hint: 'Plex does not tell the TV which title this is. Open it at app.plex.tv and paste the address.' };
+  }
+  return { ...base, kind: 'link', hint: `${appName(now.app)} does not tell the TV which title this is. Paste its web address.` };
+}
+
 function App() {
   const [items, setItems] = useState(() => readConfig().shortcuts);
+  const [bookmarks, setBookmarks] = useState(() => readConfig().bookmarks);
+  const [profiles, setProfiles] = useState(() => readConfig().profiles);
   const [phrase, setPhrase] = useState(getPassphrase);
   const [dirty, setDirty] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -274,28 +402,33 @@ function App() {
   }
 
   function apply(config) {
-    setItems(storeConfig(config).shortcuts);
+    const stored = storeConfig(config);
+    setItems(stored.shortcuts);
+    setBookmarks(stored.bookmarks);
+    setProfiles(stored.profiles);
     setDirty(false);
   }
+
+  const setup = () => ({ shortcuts: items, bookmarks, profiles });
 
   const load = next => working(async () => {
     const config = await loadConfig(next);
     // A second phone with its own list should not lose it by surprise.
     const own = dirty || (!phrase && readConfig().updatedAt);
-    if (own && !confirm('Replace the shortcuts on this device with the saved setup?')) return;
+    if (own && !confirm('Replace the shortcuts and bookmarks on this device with the saved setup?')) return;
     apply(config);
     remember(next);
     setMessage({ text: 'Setup loaded.' });
   });
 
   const create = next => working(async () => {
-    apply(await saveConfig(next, items));
+    apply(await saveConfig(next, setup()));
     remember(next);
     setMessage({ text: 'Setup saved. Write your five words down.' });
   });
 
   const save = () => working(async () => {
-    apply(phrase ? await saveConfig(phrase, items) : { shortcuts: items, updatedAt: new Date().toISOString() });
+    apply(phrase ? await saveConfig(phrase, setup()) : { ...setup(), updatedAt: new Date().toISOString() });
     setMessage({ text: phrase ? 'Saved. Other devices can take a minute to update.' : 'Saved on this device.' });
   });
 
@@ -310,6 +443,32 @@ function App() {
     setItems(next);
     setDirty(true);
     setMessage(null);
+  }
+
+  function changeBookmarks(next) {
+    setBookmarks(next);
+    setDirty(true);
+    setMessage(null);
+  }
+
+  function changeProfiles(next) {
+    setProfiles(next);
+    setDirty(true);
+  }
+
+  function addBookmark({ app, title, ms }) {
+    if (bookmarks.length >= MAX_BOOKMARKS) {
+      setMessage({ text: `You can save up to ${MAX_BOOKMARKS} bookmarks.`, error: true });
+      return;
+    }
+    const label = prompt(`Name this bookmark at ${clock(ms)}`, 'Favorite part')?.trim();
+    if (!label) return;
+    try {
+      changeBookmarks([...bookmarks, normalizeBookmark({ id: crypto.randomUUID(), app, title, label: label.slice(0, 40), ms })]);
+      setMessage({ text: 'Bookmark added. Tap Save to keep it.' });
+    } catch (failure) {
+      setMessage({ text: failure.message, error: true });
+    }
   }
 
   const missing = missingDefaults(items);
@@ -345,6 +504,10 @@ function App() {
               onLoad={() => report(load(phrase))} />
             : <ConnectForm busy={busy} onLoad={load} onCreate={create} />}
         </section>
+
+        {inApp && (
+          <NowPlaying active bookmarks={bookmarks} onBookmark={addBookmark} onShortcut={now => setEditing(shortcutFrom(now))} />
+        )}
 
         <div className="admin-heading">
           <h1>Shows</h1>
@@ -382,6 +545,9 @@ function App() {
           ))}
         </ul>
 
+        <BookmarkList bookmarks={bookmarks} onChange={changeBookmarks} />
+        <ProfilesCard profiles={profiles} onChange={changeProfiles} />
+        {inApp && <WatchLog onMessage={setMessage} />}
         <DeviceCard onMessage={setMessage} />
       </main>
       {(dirty || message) && (

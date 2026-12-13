@@ -2,12 +2,15 @@ package com.eli.toddlertv.helper
 
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
+import android.util.Base64
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.SystemClock
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.math.abs
@@ -34,10 +37,15 @@ internal class Media(context: Context) {
 
     fun describe(controller: MediaController?): JSONObject {
         val answer = JSONObject().put("ok", true)
-        if (controller == null) return answer.put("state", "none")
+        if (controller == null) {
+            ScreenWatcher.foreground?.let { answer.put("foreground", it) }
+            return answer.put("state", "none")
+        }
         val playback = controller.playbackState
         val metadata = controller.metadata
         answer.put("app", controller.packageName).put("state", stateName(playback?.state))
+        // Which app is on screen, from the screen reader: the TV remote protocol often cannot say.
+        ScreenWatcher.foreground?.let { answer.put("foreground", it) }
         val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
             ?: metadata?.description?.title?.toString()
         val subtitle = metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
@@ -46,13 +54,60 @@ internal class Media(context: Context) {
         subtitle?.takeIf { it.isNotBlank() }?.let { answer.put("subtitle", it.take(200)) }
         duration(controller)?.let { answer.put("durationMs", it) }
         position(controller)?.let { answer.put("positionMs", it) }
-        answer.put("canSeek", canSeek(controller))
+        answer.put("canSeek", canSeek(controller) || ScreenWatcher.canSeek(controller.packageName))
+        // Some apps name the title they play; the phone can make a shortcut from it.
+        metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)?.takeIf { it.isNotBlank() }?.let { answer.put("mediaId", it.take(300)) }
+        metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_URI)?.takeIf { it.isNotBlank() }?.let { answer.put("mediaUri", it.take(300)) }
+        if (artOf(controller) != null || artUrl(controller) != null) answer.put("artId", identity(controller).hashCode().toUInt().toString(16))
         return answer
+    }
+
+    /** The title playing now, for the watch log: app, title and subtitle. */
+    fun nowPlaying(): Triple<String, String, String?>? {
+        val playing = sessions().firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: return null
+        val metadata = playing.metadata
+        val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: metadata?.description?.title?.toString()
+        if (title.isNullOrBlank()) return null
+        val subtitle = metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+        return Triple(playing.packageName, title.take(200), subtitle?.take(200))
+    }
+
+    /** The cover picture of [controller]'s title, small enough to send to the phone. */
+    fun art(controller: MediaController?): JSONObject {
+        val answer = JSONObject().put("ok", true)
+        controller ?: return answer
+        artOf(controller)?.let { bitmap ->
+            val scale = minOf(1f, ART_WIDTH.toFloat() / bitmap.width)
+            val small = if (scale < 1f) {
+                Bitmap.createScaledBitmap(bitmap, ART_WIDTH, maxOf(1, (bitmap.height * scale).toInt()), true)
+            } else bitmap
+            val jpeg = ByteArrayOutputStream()
+            small.compress(Bitmap.CompressFormat.JPEG, 75, jpeg)
+            return answer.put("jpeg", Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP))
+        }
+        artUrl(controller)?.let { answer.put("url", it) }
+        return answer
+    }
+
+    private fun artOf(controller: MediaController): Bitmap? {
+        val metadata = controller.metadata ?: return null
+        return metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            ?: metadata.description?.iconBitmap
+    }
+
+    private fun artUrl(controller: MediaController): String? {
+        val metadata = controller.metadata ?: return null
+        return listOf(MediaMetadata.METADATA_KEY_ART_URI, MediaMetadata.METADATA_KEY_ALBUM_ART_URI, MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+            .firstNotNullOfOrNull { metadata.getString(it) }
+            ?.takeIf { it.startsWith("https://") && it.length <= 1000 }
     }
 
     fun seek(ms: Long): Boolean {
         val controller = current() ?: return false
-        if (!canSeek(controller)) return false
+        if (!canSeek(controller)) return ScreenWatcher.seek(controller.packageName, ms, duration(controller))
         controller.transportControls.seekTo(ms)
         return true
     }
@@ -122,5 +177,6 @@ internal class Media(context: Context) {
     private companion object {
         const val START_WAIT_MS = 180_000L
         val IGNORES_CONTROLS = setOf("com.plexapp.android")
+        const val ART_WIDTH = 480
     }
 }

@@ -1,9 +1,11 @@
 package com.eli.toddlertv
 
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.security.KeyPairGenerator
 import java.security.KeyStore
+import java.security.SecureRandom
 import java.security.cert.Certificate
 import java.security.cert.X509Certificate
 import javax.net.ssl.KeyManagerFactory
@@ -12,8 +14,11 @@ import javax.net.ssl.X509TrustManager
 import javax.security.auth.x500.X500Principal
 
 // This phone's certificate, which the TV remembers after pairing. The private key never leaves
-// Android's key store.
+// Android's key store. The TV keeps one pairing per certificate name, so each phone needs a name of
+// its own: before app 2.4.0 every phone was "Toddler Remote", and pairing one made the TV forget
+// the others.
 internal object TvIdentity {
+    private const val SHARED_NAME = "CN=Toddler Remote"
     private const val ALIAS = "tv-remote"
     private const val STORE = "AndroidKeyStore"
 
@@ -26,7 +31,24 @@ internal object TvIdentity {
 
     val certificate: Certificate get() = keys.getCertificate(ALIAS)
 
-    val context: SSLContext by lazy {
+    /** True for a certificate from before 2.4.0, named like every other phone's. */
+    val hasSharedName: Boolean
+        get() = (certificate as? X509Certificate)?.subjectX500Principal?.name == SHARED_NAME
+
+    /** A new key with a name of its own. The TV no longer knows this phone until it pairs again. */
+    @Synchronized
+    fun renew() {
+        keys.deleteEntry(ALIAS)
+        create()
+        cachedContext = null
+    }
+
+    private var cachedContext: SSLContext? = null
+
+    val context: SSLContext
+        @Synchronized get() = cachedContext ?: newContext().also { cachedContext = it }
+
+    private fun newContext(): SSLContext {
         val managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
         managers.init(keys, null)
         // TVs sign their own certificates, so there is nothing to check them against here.
@@ -36,7 +58,7 @@ internal object TvIdentity {
             override fun checkServerTrusted(chain: Array<X509Certificate>, type: String) {}
             override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
         }
-        SSLContext.getInstance("TLS").apply { init(managers.keyManagers, arrayOf(anyTv), null) }
+        return SSLContext.getInstance("TLS").apply { init(managers.keyManagers, arrayOf(anyTv), null) }
     }
 
     private fun create() {
@@ -46,7 +68,7 @@ internal object TvIdentity {
             KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_DECRYPT
         )
             .setKeySize(2048)
-            .setCertificateSubject(X500Principal("CN=Toddler Remote"))
+            .setCertificateSubject(X500Principal("CN=${uniqueName()}"))
             .setDigests(
                 KeyProperties.DIGEST_NONE, KeyProperties.DIGEST_SHA256,
                 KeyProperties.DIGEST_SHA384, KeyProperties.DIGEST_SHA512
@@ -63,5 +85,12 @@ internal object TvIdentity {
             initialize(spec)
             generateKeyPair()
         }
+    }
+
+    // Shown nowhere, but it must differ between phones: the model and a few random letters.
+    private fun uniqueName(): String {
+        val model = Build.MODEL.orEmpty().filter { it.isLetterOrDigit() || it == ' ' || it == '-' }.take(30).trim()
+        val suffix = ByteArray(3).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        return listOf("Toddler Remote", model, suffix).filter { it.isNotEmpty() }.joinToString(" ")
     }
 }

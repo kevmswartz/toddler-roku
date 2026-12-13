@@ -13,7 +13,9 @@ import javax.crypto.spec.SecretKeySpec
  */
 internal object HelperLink {
     const val PORT = 6480
-    const val MAX_LINE = 512
+    const val MAX_LINE = 2048
+    /** Longest text a request can carry: a link, a profile name. */
+    const val MAX_ARG = 600
     const val MAX_CLOCK_GAP_MS = 60_000L
 
     // No 0, O, 1, I, L or U, so the code is easy to read off a TV and type.
@@ -32,10 +34,10 @@ internal object HelperLink {
 
     fun display(code: String): String = "${code.take(4)}-${code.substring(4, 8)}-${code.substring(8)}"
 
-    fun sign(code: String, command: String, ms: Long, time: Long, nonce: String): String {
+    fun sign(code: String, command: String, ms: Long, arg: String, time: Long, nonce: String): String {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(code.toByteArray(Charsets.US_ASCII), "HmacSHA256"))
-        val digest = mac.doFinal("$command|$ms|$time|$nonce".toByteArray(Charsets.US_ASCII))
+        val digest = mac.doFinal("$command|$ms|$arg|$time|$nonce".toByteArray(Charsets.UTF_8))
         return buildString {
             for (byte in digest) {
                 val value = byte.toInt() and 0xff

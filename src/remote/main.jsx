@@ -9,7 +9,8 @@ import { useAutoUpdate } from '../update.js';
 import { RemoteSheet, useSheet } from './RemoteSheet.jsx';
 import { getStatus, inApp, openLink, press } from '../tvClient.js';
 import { Shortcuts } from './Shortcuts.jsx';
-import { parseYouTubeId } from '../../shared/shortcuts.js';
+import { appOfLink, parseYouTubeId } from '../../shared/shortcuts.js';
+import { NowPlaying } from '../NowPlaying.jsx';
 import './remote.css';
 
 // YouTube videos go by YouTube's own scheme, which the TV gives straight to the YouTube app.
@@ -82,10 +83,11 @@ function useRemote() {
   const send = (code, label) => run(code, `${label} sent`, () => press(code));
 
   // Little fingers tap a lot: ignore more launches for a moment so the TV isn't flooded.
-  function launch({ id, label, link, start }) {
+  // [profiles]: who to choose if the app asks who is watching.
+  function launch({ id, label, link, start }, profiles = {}) {
     if (Date.now() - launchedAt.current < 2500) return;
     launchedAt.current = Date.now();
-    return run(id, `Opening ${label}`, () => openLink(tvLink(link), start));
+    return run(id, `Opening ${label}`, () => openLink(tvLink(link), start, profiles[appOfLink(link)] ?? ''));
   }
 
   return { tv, refreshing, activeKey, notice, setNotice, refresh, send, launch };
@@ -107,7 +109,7 @@ function Feedback({ notice }) {
 function App() {
   const remote = useRemote();
   const sheet = useSheet();
-  const { shortcuts } = useConfig();
+  const { shortcuts, bookmarks, profiles } = useConfig();
   const swipeStart = useRef(null);
   useAutoUpdate();
 
@@ -124,7 +126,8 @@ function App() {
             )}
           </header>
         )}
-        <Shortcuts shortcuts={shortcuts} launch={remote.launch} launching={remote.activeKey} />
+        <NowPlaying active={!sheet.open} bookmarks={bookmarks} quiet />
+        <Shortcuts shortcuts={shortcuts} launch={shortcut => remote.launch(shortcut, profiles)} launching={remote.activeKey} />
       </main>
       <div className="nav-swipe"
         onTouchStart={event => { swipeStart.current = event.touches[0].clientY; }}
@@ -132,7 +135,7 @@ function App() {
         <BottomNav page="home" onRemote={sheet.show}
           onParentsTap={() => remote.setNotice({ text: 'Parents: press and hold to open.' })} />
       </div>
-      <RemoteSheet {...sheet} remote={remote}>
+      <RemoteSheet {...sheet} remote={remote} bookmarks={bookmarks}>
         {sheet.open && <Feedback notice={remote.notice} />}
       </RemoteSheet>
       {!sheet.open && <Feedback notice={remote.notice} />}

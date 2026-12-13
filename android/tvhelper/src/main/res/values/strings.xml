@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Toddler TV Helper</string>
+    <string name="screen_description">Lets Toddler TV Helper choose profiles, press play and answer \"Are you still watching?\" for the toddler remote.</string>
 </resources>

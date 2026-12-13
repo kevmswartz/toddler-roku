@@ -2,6 +2,7 @@ package com.eli.toddlertv
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
 import org.junit.Assert.assertNull
 import org.junit.Assume.assumeNotNull
 import org.junit.Test
@@ -46,14 +47,9 @@ class TvProtocolTest {
     }
 
     // Set TV_HOST and TV_P12 (an already paired certificate, password "test") to check a real TV.
-    @Test
-    fun talksToARealTv() {
-        val host = System.getenv("TV_HOST")
-        val store = System.getenv("TV_P12")
-        assumeNotNull(host, store)
-
+    private fun contextFor(store: String): SSLContext {
         val keys = KeyStore.getInstance("PKCS12")
-        File(store!!).inputStream().use { keys.load(it, "test".toCharArray()) }
+        File(store).inputStream().use { keys.load(it, "test".toCharArray()) }
         val managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
         managers.init(keys, "test".toCharArray())
         val trustAll = object : X509TrustManager {
@@ -61,10 +57,29 @@ class TvProtocolTest {
             override fun checkServerTrusted(chain: Array<X509Certificate>, type: String) {}
             override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
         }
-        val context = SSLContext.getInstance("TLS")
-        context.init(managers.keyManagers, arrayOf(trustAll), SecureRandom())
+        return SSLContext.getInstance("TLS").apply { init(managers.keyManagers, arrayOf(trustAll), SecureRandom()) }
+    }
 
-        TvSession(context, host!!).use { tv ->
+    // A phone the TV has forgotten must hear that, not "check the Wi-Fi". Presses nothing.
+    @Test
+    fun aRealTvRefusesAPhoneItDoesNotKnow() {
+        val host = System.getenv("TV_HOST")
+        val store = System.getenv("TV_UNPAIRED_P12")
+        assumeNotNull(host, store)
+        try {
+            TvSession(contextFor(store!!), host!!).close()
+            fail("The TV let in a certificate it does not know.")
+        } catch (_: NotPairedException) {
+        }
+    }
+
+    @Test
+    fun talksToARealTv() {
+        val host = System.getenv("TV_HOST")
+        val store = System.getenv("TV_P12")
+        assumeNotNull(host, store)
+
+        TvSession(contextFor(store!!), host!!).use { tv ->
             val link = System.getenv("TV_LINK")
             if (link != null) tv.open(link) else tv.press(3)
             // Longer than the TV waits for a ping reply.

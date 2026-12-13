@@ -18,10 +18,11 @@ class HelperLinkTest {
 
     @Test
     fun signaturesDependOnEverything() {
-        val signature = HelperLink.sign("ABCDEFGHJK", "seek", 5000, 1L, "00112233445566778899")
+        val signature = HelperLink.sign("ABCDEFGHJK", "seek", 5000, "", 1L, "00112233445566778899")
         assertEquals(64, signature.length)
-        assertTrue(HelperLink.matches(signature, HelperLink.sign("ABCDEFGHJK", "seek", 5000, 1L, "00112233445566778899")))
-        assertFalse(HelperLink.matches(signature, HelperLink.sign("ABCDEFGHJK", "seek", 5001, 1L, "00112233445566778899")))
-        assertFalse(HelperLink.matches(signature, HelperLink.sign("ABCDEFGHJM", "seek", 5000, 1L, "00112233445566778899")))
+        assertTrue(HelperLink.matches(signature, HelperLink.sign("ABCDEFGHJK", "seek", 5000, "", 1L, "00112233445566778899")))
+        assertFalse(HelperLink.matches(signature, HelperLink.sign("ABCDEFGHJK", "seek", 5001, "", 1L, "00112233445566778899")))
+        assertFalse(HelperLink.matches(signature, HelperLink.sign("ABCDEFGHJM", "seek", 5000, "", 1L, "00112233445566778899")))
+        assertFalse(HelperLink.matches(signature, HelperLink.sign("ABCDEFGHJK", "seek", 5000, "x", 1L, "00112233445566778899")))
     }
 }

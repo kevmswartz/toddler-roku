@@ -120,3 +120,22 @@ test('keeps a start time for any link', () => {
   expect(() => normalizeShortcuts([{ ...item, start: 1.5 }])).toThrow('start time');
   expect(() => normalizeShortcuts([{ ...item, start: '95' }])).toThrow('start time');
 });
+
+test('saves bookmarks and profile names, and keeps them when an older page saves only shortcuts', async () => {
+  const mark = { id: 'm1', app: 'com.google.android.youtube.tv', title: 'Bluey Theme', label: 'Dance', ms: 42000 };
+  const profiles = { 'com.plexapp.android': 'emch2', 'com.google.android.youtube.tv': ' tffff2 ' };
+  expect((await call('PUT', { shortcuts: [item], bookmarks: [mark], profiles })).status).toBe(200);
+  expect((await call('PUT', { shortcuts: [item] })).status).toBe(200);
+  const config = await (await call('GET')).json();
+  expect(config.bookmarks).toEqual([mark]);
+  expect(config.profiles).toEqual({ 'com.plexapp.android': 'emch2', 'com.google.android.youtube.tv': 'tffff2' });
+  expect((await call('PUT', { shortcuts: [item], bookmarks: [{ ...mark, ms: -1 }], profiles })).status).toBe(400);
+  expect((await call('PUT', { shortcuts: [item], bookmarks: [{ ...mark, app: 'not a package' }], profiles })).status).toBe(400);
+  expect((await call('PUT', { shortcuts: [item], bookmarks: [], profiles: { 'com.plexapp.android': 'a|b' } })).status).toBe(400);
+});
+
+test('app shortcuts name an app the TV helper opens', () => {
+  expect(isTvLink('app:org.pbskids.video')).toBe(true);
+  expect(isTvLink('app:org pbskids')).toBe(false);
+  expect(isTvLink('app:intent://evil')).toBe(false);
+});

@@ -17,19 +17,19 @@ internal object HelperClient {
 
     class HelperException(message: String, val reason: String) : IOException(message)
 
-    fun call(host: String, code: String, command: String, ms: Long = 0): JSONObject {
+    fun call(host: String, code: String, command: String, ms: Long = 0, arg: String = ""): JSONObject {
         val nonce = ByteArray(16).also(random::nextBytes).joinToString("") { byte ->
             val value = byte.toInt() and 0xff
             "${HEX[value shr 4]}${HEX[value and 0xf]}"
         }
         val time = System.currentTimeMillis()
         val request = JSONObject()
-            .put("cmd", command).put("ms", ms).put("time", time).put("nonce", nonce)
-            .put("sig", HelperLink.sign(code, command, ms, time, nonce))
+            .put("cmd", command).put("ms", ms).put("arg", arg).put("time", time).put("nonce", nonce)
+            .put("sig", HelperLink.sign(code, command, ms, arg, time, nonce))
         val line = try {
             Socket().use { socket ->
                 socket.connect(InetSocketAddress(host, HelperLink.PORT), 1_500)
-                socket.soTimeout = 4_000
+                socket.soTimeout = 6_000
                 socket.getOutputStream().apply {
                     write((request.toString() + "\n").toByteArray(Charsets.UTF_8))
                     flush()
@@ -59,10 +59,12 @@ internal object HelperClient {
             val next = input.read()
             if (next == -1) return null
             if (next == '\n'.code) return bytes.toString("UTF-8")
-            if (bytes.size() >= 4_096) return null
+            // Cover art makes the longest answers.
+            if (bytes.size() >= MAX_ANSWER) return null
             bytes.write(next)
         }
     }
 
     private const val HEX = "0123456789abcdef"
+    private const val MAX_ANSWER = 512 * 1024
 }

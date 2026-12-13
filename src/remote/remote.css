@@ -432,3 +432,17 @@ form .form-error { margin-top: 12px; color: #a1321b; }
 .now-playing-seek input { flex: 1; min-width: 0; accent-color: #b593ff; }
 .now-playing-seek input:disabled { opacity: 0.45; }
 .now-playing-note { margin: 0 0 14px; color: #c3b6d3; font-size: 13px; }
+.now-playing-art { width: 64px; height: 64px; flex: none; border-radius: 12px; object-fit: cover; background: #3b2f4a; }
+.now-playing .now-playing-note { margin: 10px 0 0; }
+/* On the main screen and the Parents page, outside the dark remote sheet. */
+.page .now-playing { margin: 0 0 18px; color: #fff; box-shadow: 0 10px 28px #31263f40; }
+.page > .now-playing-note { color: var(--muted); }
+.bookmarks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.bookmark-chip {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px;
+  border: 0; border-radius: 999px; background: #4a3a60; color: #fff; font-weight: 700;
+}
+.bookmark-chip svg { width: 16px; height: 16px; color: #ffd36e; }
+.bookmark-chip small { color: #c3b6d3; font-weight: 400; font-variant-numeric: tabular-nums; }
+.bookmark-chip:disabled { opacity: 0.45; }
+.now-playing-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
