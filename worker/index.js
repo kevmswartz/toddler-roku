@@ -2,6 +2,9 @@ import { normalizePassphrase } from '../shared/passphrase.js';
 import { normalizeBookmarks, normalizeProfiles, normalizeShortcuts } from '../shared/shortcuts.js';
 
 const MAX_BODY = 256 * 1024;
+// Cover pictures the TV helper sends are about 480 pixels wide, so 40 to 80 KB.
+const MAX_ART = 200 * 1024;
+const ART_PATH = /^\/api\/art\/([0-9a-f]{64})\.jpg$/;
 
 function json(data, status = 200, headers = {}) {
   return Response.json(data, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
@@ -19,7 +22,7 @@ async function configKey(request) {
   const phrase = normalizePassphrase(/^Bearer (.+)$/.exec(request.headers.get('Authorization') ?? '')?.[1]);
   if (!phrase) throw new HttpError(401, 'Enter a passphrase of at least five words.');
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`troku:${phrase}`));
-  return `config:${[...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('')}`;
+  return `config:${hex(hash)}`;
 }
 
 async function readJson(request) {
@@ -36,6 +39,25 @@ async function readJson(request) {
   }
 }
 
+const hex = buffer => [...new Uint8Array(buffer)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+
+// A shortcut's picture, taken from what the TV was playing. Saved under its own hash, so the same
+// picture is stored once and its address cannot be guessed.
+async function saveArt(request, env) {
+  await configKey(request); // Only someone with a passphrase may store pictures.
+  if (request.headers.get('Content-Type') !== 'image/jpeg') throw new HttpError(415, 'Expected a JPEG picture.');
+  if (Number(request.headers.get('Content-Length')) > MAX_ART) throw new HttpError(413, 'That picture is too big.');
+  const bytes = await request.arrayBuffer();
+  const start = new Uint8Array(bytes, 0, Math.min(3, bytes.byteLength));
+  if (bytes.byteLength > MAX_ART) throw new HttpError(413, 'That picture is too big.');
+  if (start.length < 3 || start[0] !== 0xff || start[1] !== 0xd8 || start[2] !== 0xff) {
+    throw new HttpError(400, 'That is not a JPEG picture.');
+  }
+  const id = hex(await crypto.subtle.digest('SHA-256', bytes));
+  await env.SHORTCUTS.put(`art:${id}`, bytes);
+  return json({ image: `/api/art/${id}.jpg` });
+}
+
 async function limit(limiter, request) {
   const key = request.headers.get('CF-Connecting-IP') ?? 'local';
   if (!(await limiter.limit({ key })).success) {
@@ -45,6 +67,24 @@ async function limit(limiter, request) {
 
 async function handle(request, env) {
   const route = `${request.method} ${new URL(request.url).pathname}`;
+
+  const art = ART_PATH.exec(new URL(request.url).pathname);
+  if (art && request.method === 'GET') {
+    const bytes = await env.SHORTCUTS.get(`art:${art[1]}`, 'arrayBuffer');
+    if (!bytes) throw new HttpError(404, 'Not found.');
+    return new Response(bytes, {
+      headers: {
+        'Content-Type': 'image/jpeg',
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'X-Content-Type-Options': 'nosniff'
+      }
+    });
+  }
+
+  if (route === 'PUT /api/art') {
+    await limit(env.SAVE_LIMIT, request);
+    return saveArt(request, env);
+  }
 
   if (route === 'GET /api/config') {
     await limit(env.LOAD_LIMIT, request);

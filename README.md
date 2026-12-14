@@ -93,6 +93,14 @@ tapped, in apps that allow seeking (YouTube, Disney+ and Kodi do, the Plex app d
 profile to choose in each app are saved with the shortcuts. Shortcut links of the form
 `app:<package>` open an app by name, through the helper.
 
+**Make a shortcut** on the Now playing card fills in a new shortcut from what is playing, with its
+cover art as the tile picture. Art the TV sends as an https address is used as is; art the helper
+sends as a picture is stored by the Worker (`PUT /api/art`, signed with the setup's passphrase, JPEG up
+to 200 KB, kept in KV under its SHA-256 and served at `/api/art/<hash>.jpg`). The link is filled in only
+where the TV says what plays: Kodi gives the Plex item number (PlexKodiConnect's `plex_id`), so a
+shortcut for something playing in Kodi gets a Plex link, using the Plex server of a Plex shortcut already
+in the list. YouTube, Disney+ and the Plex app don't say which video it is, so paste that link yourself.
+
 Whenever an app shows "Who's watching?", the helper's screen reader notes the profile names in their
 order on the TV (top row first, left to right) and which one was selected. The Parents page offers
 them as a drop-down per app, so the parent chooses a name instead of typing it. Apps that draw

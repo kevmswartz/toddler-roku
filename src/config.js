@@ -50,6 +50,28 @@ async function api(phrase, method, body) {
   return data;
 }
 
+/** Stores a JPEG data address from the TV helper; answers the picture's address on this site. */
+export async function saveArt(phrase, dataUrl) {
+  const base64 = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl)?.[1];
+  if (!base64) throw new Error('The TV sent a picture the page could not read.');
+  const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+  let response;
+  try {
+    response = await fetch('/api/art', {
+      method: 'PUT',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10000),
+      headers: { Authorization: `Bearer ${phrase}`, 'Content-Type': 'image/jpeg' },
+      body: bytes
+    });
+  } catch {
+    throw new Error('Could not reach Troku to save the picture.');
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Could not save the picture.');
+  return data.image;
+}
+
 export const loadConfig = phrase => api(phrase, 'GET');
 export const saveConfig = (phrase, { shortcuts, bookmarks, profiles }) => api(phrase, 'PUT', { shortcuts, bookmarks, profiles });
 

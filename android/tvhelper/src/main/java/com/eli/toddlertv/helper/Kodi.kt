@@ -46,7 +46,9 @@ internal class Kodi(private val context: Context) {
         val canSeek: Boolean,
         val title: String?,
         val subtitle: String?,
-        val poster: String?
+        val poster: String?,
+        /** The Plex item number PlexKodiConnect plays, which a Plex shortcut can open again. */
+        val plexItem: String?
     )
 
     /** Kodi's video playback, or null when Kodi plays nothing. */
@@ -55,7 +57,7 @@ internal class Kodi(private val context: Context) {
         val properties = result("Player.GetProperties", JSONObject().put("playerid", player)
             .put("properties", JSONArray(listOf("time", "totaltime", "speed", "canseek"))))
         val item = result("Player.GetItem", JSONObject().put("playerid", player)
-            .put("properties", JSONArray(listOf("title", "showtitle", "season", "episode", "art"))))
+            .put("properties", JSONArray(listOf("title", "showtitle", "season", "episode", "art", "file"))))
             .optJSONObject("item") ?: JSONObject()
         val title = item.optString("title").ifBlank { item.optString("label") }.takeIf { it.isNotBlank() }
         val show = item.optString("showtitle").takeIf { it.isNotBlank() }
@@ -69,7 +71,8 @@ internal class Kodi(private val context: Context) {
             canSeek = properties.optBoolean("canseek"),
             title = title?.take(200),
             subtitle = show?.take(200),
-            poster = poster
+            poster = poster,
+            plexItem = plexId.find(item.optString("file"))?.groupValues?.get(1)
         )
     }
 
@@ -292,6 +295,7 @@ internal class Kodi(private val context: Context) {
     }
 
     companion object {
+        private val plexId = Regex("[?&]plex_id=(\\d{1,10})(?:&|$)")
         const val PACKAGE = "org.xbmc.kodi"
         const val PORT = 9090
         const val TIMEOUT_MS = 3_000

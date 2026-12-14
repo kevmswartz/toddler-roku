@@ -14,10 +14,10 @@ import {
   normalizeBookmark, normalizeShortcut, parsePlexLink, parseStartTime, parseYouTubeId, plexLink
 } from '../../shared/shortcuts.js';
 import { BottomNav } from '../BottomNav.jsx';
-import { getPassphrase, loadConfig, readConfig, saveConfig, setPassphrase, storeConfig } from '../config.js';
+import { getPassphrase, loadConfig, readConfig, saveArt, saveConfig, setPassphrase, storeConfig } from '../config.js';
 import { ShortcutPicture } from '../ShortcutPicture.jsx';
 import { NowPlaying, appName, clock } from '../NowPlaying.jsx';
-import { chooseTv, getHistory, getSeenProfiles, inApp, pairHelper } from '../tvClient.js';
+import { chooseTv, getArt, getHistory, getSeenProfiles, inApp, pairHelper } from '../tvClient.js';
 import { apkUrl, newerApp, updateNow } from '../update.js';
 
 function Editor({ shortcut, onSave, onClose }) {
@@ -69,6 +69,9 @@ function Editor({ shortcut, onSave, onClose }) {
         </button>
       </div>
       <form onSubmit={submit}>
+        {shortcut.image && shortcut.isNew && (
+          <img className="editor-art" src={shortcut.image} alt="" referrerPolicy="no-referrer" />
+        )}
         {shortcut.hint && <p className="card-help">{shortcut.hint}</p>}
         <div className="segmented" role="group" aria-label="Shortcut type">
           <button type="button" aria-pressed={kind === 'youtube'} onClick={() => setKind('youtube')}>YouTube video</button>
@@ -396,10 +399,25 @@ function ProfilesCard({ profiles, onChange }) {
 }
 
 // A shortcut the parent finishes in the editor, from what the TV helper says is playing.
-function shortcutFrom(now) {
-  const link = [now.mediaUri, now.mediaId].find(value => value && isTvLink(value)) ?? '';
-  const base = { id: crypto.randomUUID(), isNew: true, label: now.title.slice(0, 40), emoji: '', image: '', link, hidden: false };
+// Kodi names the Plex item it plays but not the Plex server; a Plex shortcut already in the list does.
+function plexServer(items) {
+  for (const { link } of items) {
+    const plex = parsePlexLink(link);
+    if (plex) return plex.server;
+  }
+  return '';
+}
+
+function shortcutFrom(now, items, image) {
+  const server = now.plexItem ? plexServer(items) : '';
+  const link = server ? plexLink(server, now.plexItem)
+    : [now.mediaUri, now.mediaId].find(value => value && isTvLink(value)) ?? '';
+  const base = { id: crypto.randomUUID(), isNew: true, label: now.title.slice(0, 40), emoji: '', image, link, hidden: false };
+  if (server) return { ...base, kind: 'plex' };
   if (link) return { ...base, kind: parseYouTubeId(link) ? 'youtube' : 'link' };
+  if (now.plexItem) {
+    return { ...base, kind: 'plex', hint: 'Kodi knows this Plex title, but no Plex shortcut here names your Plex server yet. Open it at app.plex.tv and paste the address.' };
+  }
   if (now.app === YOUTUBE_APP) {
     return { ...base, kind: 'youtube', hint: 'YouTube does not tell the TV which video this is. Find it on YouTube and paste its link.' };
   }
@@ -533,6 +551,22 @@ function App() {
     change(next);
   }
 
+  // Fills in a new shortcut from what the TV plays, with its cover picture as the tile.
+  async function shortcutFromTv(now) {
+    let image = '';
+    let note = '';
+    try {
+      const src = await getArt();
+      if (src.startsWith('https://')) image = src;
+      else if (src && phrase) image = await saveArt(phrase, src);
+      else if (src) note = 'Load or share a setup first to keep the TV\'s picture for this shortcut.';
+    } catch (failure) {
+      note = `The picture was not kept: ${failure.message}`;
+    }
+    const shortcut = shortcutFrom(now, items, image);
+    setEditing(note ? { ...shortcut, hint: [shortcut.hint, note].filter(Boolean).join(' ') } : shortcut);
+  }
+
   function keep(shortcut) {
     const exists = items.some(({ id }) => id === shortcut.id);
     change(exists ? items.map(item => item.id === shortcut.id ? shortcut : item) : [...items, shortcut]);
@@ -551,7 +585,7 @@ function App() {
         </section>
 
         {inApp && (
-          <NowPlaying active bookmarks={bookmarks} onBookmark={addBookmark} onShortcut={now => setEditing(shortcutFrom(now))} />
+          <NowPlaying active bookmarks={bookmarks} onBookmark={addBookmark} onShortcut={shortcutFromTv} />
         )}
 
         <div className="admin-heading">

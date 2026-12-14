@@ -163,6 +163,7 @@ internal class HelperServer(
         if (playing.durationMs > 0) answer.put("durationMs", playing.durationMs)
         playing.title?.let { answer.put("title", it) }
         playing.subtitle?.let { answer.put("subtitle", it) }
+        if (playing.plexItem != null) answer.put("plexItem", playing.plexItem) else answer.remove("plexItem")
         if (playing.poster != null) answer.put("artId", playing.poster.hashCode().toUInt().toString(16)) else answer.remove("artId")
     }
 

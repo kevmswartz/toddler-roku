@@ -351,6 +351,7 @@ internal class TvBridge(
         answer.optString("mediaId").takeIf { it.isNotBlank() }?.let { shown.put("mediaId", it.take(300)) }
         answer.optString("mediaUri").takeIf { it.isNotBlank() }?.let { shown.put("mediaUri", it.take(300)) }
         answer.optString("artId").takeIf { hexId.matches(it) }?.let { shown.put("artId", it) }
+        answer.optString("plexItem").takeIf { plexItem.matches(it) }?.let { shown.put("plexItem", it) }
         answer.optString("title").takeIf { it.isNotBlank() }?.let { shown.put("title", it.take(200)) }
         answer.optString("subtitle").takeIf { it.isNotBlank() }?.let { shown.put("subtitle", it.take(200)) }
         milliseconds(answer.opt("positionMs"))?.let { shown.put("positionMs", it) }
@@ -467,6 +468,7 @@ internal class TvBridge(
         private val packageName = Regex("[A-Za-z][\\w.]{0,150}")
         private val appTarget = Regex("app:[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+")
         private val hexId = Regex("[0-9a-f]{1,16}")
+        private val plexItem = Regex("\\d{1,10}")
         private val base64 = Regex("[A-Za-z0-9+/=]+")
 
         /** A whole number of milliseconds from the page or the helper, up to two days. */

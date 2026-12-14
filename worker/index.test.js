@@ -19,7 +19,7 @@ beforeEach(() => {
     LOAD_LIMIT: limiter(),
     SAVE_LIMIT: limiter(),
     SHORTCUTS: {
-      get: async key => JSON.parse(store.get(key) ?? 'null'),
+      get: async (key, type) => type === 'arrayBuffer' ? store.get(key) ?? null : JSON.parse(store.get(key) ?? 'null'),
       put: async (key, value) => { store.set(key, value); }
     }
   };
@@ -138,4 +138,22 @@ test('app shortcuts name an app the TV helper opens', () => {
   expect(isTvLink('app:org.pbskids.video')).toBe(true);
   expect(isTvLink('app:org pbskids')).toBe(false);
   expect(isTvLink('app:intent://evil')).toBe(false);
+});
+
+test('stores a shortcut picture by its hash and serves it back', async () => {
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  const put = (body, headers) => worker.fetch(new Request('https://troku.test/api/art', { method: 'PUT', body, headers }), env);
+  const saved = await put(jpeg, { 'Content-Type': 'image/jpeg', Authorization: `Bearer ${PHRASE}` });
+  expect(saved.status).toBe(200);
+  const { image } = await saved.json();
+  expect(image).toMatch(/^\/api\/art\/[0-9a-f]{64}\.jpg$/);
+  const served = await worker.fetch(new Request(`https://troku.test${image}`), env);
+  expect(served.headers.get('Content-Type')).toBe('image/jpeg');
+  expect(new Uint8Array(await served.arrayBuffer())).toEqual(jpeg);
+  expect(normalizeShortcuts([{ ...item, image }])[0].image).toBe(image);
+
+  expect((await put(jpeg, { 'Content-Type': 'image/jpeg' })).status).toBe(401);
+  expect((await put(new Uint8Array([1, 2, 3]), { 'Content-Type': 'image/jpeg', Authorization: `Bearer ${PHRASE}` })).status).toBe(400);
+  expect((await put(jpeg, { 'Content-Type': 'image/png', Authorization: `Bearer ${PHRASE}` })).status).toBe(415);
+  expect((await worker.fetch(new Request(`https://troku.test/api/art/${'0'.repeat(64)}.jpg`), env)).status).toBe(404);
 });
