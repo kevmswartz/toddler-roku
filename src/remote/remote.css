@@ -447,3 +447,37 @@ form .form-error { margin-top: 12px; color: #a1321b; }
 .bookmark-chip small { color: #c3b6d3; font-weight: 400; font-variant-numeric: tabular-nums; }
 .bookmark-chip:disabled { opacity: 0.45; }
 .now-playing-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+/* Covers the shows while the TV opens one. */
+.starting {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 24px;
+  border: 0;
+  background: linear-gradient(170deg, #cdeaff, #e6dcff 48%, #ffe3ea 78%, #fff0cf);
+  color: var(--ink);
+}
+.starting[open] { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
+.starting:focus { outline: none; }
+.starting-card {
+  width: min(100%, 420px, 80vh);
+  padding: 10px;
+  border-radius: 38px;
+  background: #ffc46b;
+  box-shadow: 0 8px 0 #c79347, 0 22px 40px #3b1f7033;
+  animation: starting-bob 1.5s ease-in-out infinite alternate;
+}
+.starting-card .shortcut-picture { border-radius: 29px; font-size: 90px; }
+.starting p { font: 700 30px/1.15 var(--display); letter-spacing: -0.03em; text-align: center; overflow-wrap: anywhere; }
+.starting p small { display: block; margin-bottom: 4px; color: var(--muted); font-size: 17px; letter-spacing: 0; }
+.starting .feedback-message { font: 700 13px/1.4 'DM Sans Variable', sans-serif; letter-spacing: 0; text-align: left; }
+.starting-dots { display: flex; gap: 10px; }
+.starting-dots i { width: 15px; height: 15px; border-radius: 50%; background: var(--violet); animation: starting-dot 1s ease-in-out infinite alternate; }
+.starting-dots i:nth-child(2) { animation-delay: 250ms; }
+.starting-dots i:nth-child(3) { animation-delay: 500ms; }
+.starting-back { min-height: 48px; padding: 8px 22px; border: 0; border-radius: 999px; background: #ffffffb0; color: #4a2c99; font-weight: 700; }
+@keyframes starting-bob { to { transform: translateY(-10px); } }
+@keyframes starting-dot { from { opacity: 0.25; transform: scale(0.7); } }

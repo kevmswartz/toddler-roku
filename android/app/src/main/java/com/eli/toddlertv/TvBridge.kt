@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit
 /** Turns messages from the web page into presses and links for the paired TV. */
 internal class TvBridge(
     private val settings: SharedPreferences,
+    findTvs: () -> List<TvDiscovery.Device>,
     private val postToUi: (Runnable) -> Unit,
     private val chooseTv: () -> Unit,
     private val pairHelper: () -> Unit
@@ -30,6 +31,13 @@ internal class TvBridge(
     )
     // Each launch bumps this, so pressing play for an earlier Plex title stops.
     private val launches = AtomicInteger()
+    private val finder = TvFinder(findTvs, { ip ->
+        try {
+            TvSession(TvIdentity.context, ip).use { fingerprint(it.serverCertificate) }
+        } catch (_: IOException) {
+            null
+        }
+    })
     // Only touched on the executor's thread.
     private var session: TvSession? = null
     private var sessionHost = ""
@@ -58,6 +66,11 @@ internal class TvBridge(
             "seek" -> {
                 val ms = milliseconds(request.opt("ms")) ?: return send(reply, id, error = "Unsupported TV command or key.")
                 return askHelper(reply, id, "seek", ms)
+            }
+            "timer" -> {
+                // A countdown the helper draws over the video; 0 takes it away.
+                val ms = milliseconds(request.opt("ms")) ?: return send(reply, id, error = "Unsupported TV command or key.")
+                return askHelper(reply, id, "timer", ms, if (request.optBoolean("pause")) "pause" else "")
             }
             "play", "pause" -> return askHelper(reply, id, request.getString("command"), 0)
             "art" -> return askHelper(reply, id, "art", 0)
@@ -88,9 +101,9 @@ internal class TvBridge(
             else -> null
         } ?: return send(reply, id, error = "Unsupported TV command or key.")
 
-        val host = settings.getString(HOST_KEY, null)
+        val savedHost = settings.getString(HOST_KEY, null)
         val paired = settings.getString(CERTIFICATE_KEY, null)
-        if (host == null || paired == null) {
+        if (savedHost == null || paired == null) {
             send(reply, id, error = "Hold Parents, then tap Choose TV.")
             return
         }
@@ -102,6 +115,7 @@ internal class TvBridge(
                     if (System.nanoTime() - queuedAt > TimeUnit.SECONDS.toNanos(3)) {
                         throw IOException("The TV was too slow to answer.")
                     }
+                    val host = reach(savedHost, paired)
                     val sentAt = System.nanoTime()
                     val helperCode = settings.getString(HELPER_CODE_KEY, null)
                     // With Kodi on the TV, the helper plays Plex titles there, from the chosen time.
@@ -317,8 +331,18 @@ internal class TvBridge(
         try {
             helperExecutor.execute {
                 val (result, error) = try {
-                    val answer = HelperClient.call(host, code, command, ms, arg)
-                    then?.let { guide(host, code, it) }
+                    var at: String = host
+                    val answer = try {
+                        HelperClient.call(at, code, command, ms, arg)
+                    } catch (error: IOException) {
+                        // "now" is asked every few seconds, so leave the search to something a person did.
+                        val silent = error !is HelperClient.HelperException || error.reason == "missing"
+                        val paired = settings.getString(CERTIFICATE_KEY, null)
+                        if (command == "now" || !silent || paired == null) throw error
+                        at = moved(host, paired) ?: throw error
+                        HelperClient.call(at, code, command, ms, arg)
+                    }
+                    then?.let { guide(at, code, it) }
                     when (command) {
                         "now" -> playing(answer)
                         "art" -> art(answer)
@@ -358,6 +382,7 @@ internal class TvBridge(
         milliseconds(answer.opt("positionMs"))?.let { shown.put("positionMs", it) }
         milliseconds(answer.opt("durationMs"))?.let { shown.put("durationMs", it) }
         shown.put("canSeek", answer.optBoolean("canSeek"))
+        milliseconds(answer.opt("timerMs"))?.let { shown.put("timerMs", it) }
         return shown.toString()
     }
 
@@ -411,6 +436,34 @@ internal class TvBridge(
         tv.currentApp?.let { status.put("app", it) }
         tv.volume?.let { status.put("volume", it.level).put("volumeMax", it.max).put("muted", it.muted) }
         return status.toString()
+    }
+
+    /** Connects to the paired TV if needed and returns its address, which may be a new one. */
+    private fun reach(host: String, paired: String): String {
+        try {
+            run(host, paired) { }
+            return host
+        } catch (error: IOException) {
+            // Nothing there, or another device has the address now.
+            drop()
+            val found = moved(host, paired) ?: throw error
+            run(found, paired) { }
+            return found
+        }
+    }
+
+    /** The paired TV's address if it is no longer [host], which did not answer. Remembers it. */
+    @Synchronized
+    private fun moved(host: String, paired: String): String? {
+        settings.getString(HOST_KEY, null)?.takeIf { it != host }?.let { return it }
+        val name = settings.getString(NAME_KEY, null)
+        val device = finder.find(paired, name, host) ?: return null
+        // Someone chose another TV meanwhile.
+        if (settings.getString(CERTIFICATE_KEY, null) != paired) return null
+        settings.edit().putString(HOST_KEY, device.ip).apply {
+            if (name == null || name == host) putString(NAME_KEY, device.name)
+        }.apply()
+        return device.ip
     }
 
     private fun run(host: String, paired: String, action: (TvSession) -> Unit): TvSession {

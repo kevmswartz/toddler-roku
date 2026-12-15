@@ -116,6 +116,10 @@ internal class Media(context: Context) {
         return true
     }
 
+    fun isPlaying(): Boolean = sessions().any {
+        it.playbackState?.state == PlaybackState.STATE_PLAYING || it.playbackState?.state == PlaybackState.STATE_BUFFERING
+    }
+
     fun play(): Boolean = current()?.transportControls?.play() != null
     fun pause(): Boolean = current()?.transportControls?.pause() != null
 

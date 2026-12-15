@@ -14,11 +14,13 @@ import {
   normalizeBookmark, normalizeShortcut, parsePlexLink, parseStartTime, parseYouTubeId, plexLink
 } from '../../shared/shortcuts.js';
 import { BottomNav } from '../BottomNav.jsx';
-import { getPassphrase, loadConfig, readConfig, saveConfig, setPassphrase, storeConfig } from '../config.js';
+import { getPassphrase, loadConfig, loadPrevious, readConfig, saveConfig, setPassphrase, storeConfig } from '../config.js';
 import { ShortcutPicture } from '../ShortcutPicture.jsx';
 import { NowPlaying, appName, clock } from '../NowPlaying.jsx';
 import { chooseTv, getHistory, getSeenProfiles, inApp, pairHelper } from '../tvClient.js';
 import { apkUrl, newerApp, updateNow } from '../update.js';
+import { readShare, shortcutFromShare, youTubeTitle } from '../share.js';
+import { TimerCard } from './TimerCard.jsx';
 
 function Editor({ shortcut, onSave, onClose }) {
   const dialog = useRef(null);
@@ -27,7 +29,18 @@ function Editor({ shortcut, onSave, onClose }) {
   const [kind, setKind] = useState(shortcut.kind ?? (plex ? 'plex' : shortcut.isNew || isVideo ? 'youtube' : 'link'));
   const [error, setError] = useState('');
 
-  useEffect(() => { dialog.current.showModal(); }, []);
+  const name = useRef(null);
+
+  useEffect(() => {
+    dialog.current.showModal();
+    if (!shortcut.findName) return;
+    // Shared without a title: ask YouTube, unless the parent types one first.
+    let stopped = false;
+    youTubeTitle(shortcut.link).then(title => {
+      if (!stopped && title && name.current && !name.current.value) name.current.value = title;
+    });
+    return () => { stopped = true; };
+  }, []);
 
   function submit(event) {
     event.preventDefault();
@@ -76,7 +89,7 @@ function Editor({ shortcut, onSave, onClose }) {
           <button type="button" aria-pressed={kind === 'plex'} onClick={() => setKind('plex')}>Plex</button>
         </div>
         <label>Name
-          <input name="label" defaultValue={shortcut.label} maxLength={40} required autoFocus />
+          <input ref={name} name="label" defaultValue={shortcut.label} maxLength={40} required autoFocus />
         </label>
         {kind === 'plex' ? (
           <>
@@ -123,7 +136,7 @@ function Editor({ shortcut, onSave, onClose }) {
           </label>
         </details>
         {error && <p className="form-error" role="alert">{error}</p>}
-        <button className="primary-button">{shortcut.isNew ? 'Add' : 'Done'}</button>
+        <button className="primary-button">{shortcut.saves ? 'Add and save' : shortcut.isNew ? 'Add' : 'Done'}</button>
       </form>
     </dialog>
   );
@@ -179,7 +192,44 @@ function ConnectForm({ busy, onLoad, onCreate }) {
   );
 }
 
-function ConnectedCard({ phrase, busy, onLoad, onSave, onForget }) {
+// The copies that saves replaced, to go back to one.
+function Previous({ phrase, updatedAt, onRestore }) {
+  const [copies, setCopies] = useState(null);
+  const [problem, setProblem] = useState('');
+  useEffect(() => { setCopies(null); }, [phrase, updatedAt]);
+
+  async function show() {
+    setProblem('');
+    try {
+      setCopies(await loadPrevious(phrase));
+    } catch (failure) {
+      setProblem(failure.message);
+    }
+  }
+
+  return (
+    <>
+      <button className="text-button" type="button" onClick={copies ? () => setCopies(null) : show}>
+        <History aria-hidden="true" /> {copies ? 'Hide earlier versions' : 'Earlier versions'}
+      </button>
+      {problem && <p className="form-error" role="alert">{problem}</p>}
+      {copies?.length === 0 && <p className="card-help">None yet. Each save keeps the version it replaced, up to five.</p>}
+      {copies?.length > 0 && (
+        <ul className="previous-list">
+          {copies.map(copy => (
+            <li key={copy.updatedAt}>
+              <span>{new Date(copy.updatedAt).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                <small>Shows: {copy.shortcuts.length} · Bookmarks: {copy.bookmarks?.length ?? 0}</small></span>
+              <button className="soft-button" type="button" onClick={() => onRestore(copy)}>Restore</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function ConnectedCard({ phrase, updatedAt, busy, onLoad, onSave, onForget, onRestore }) {
   const [shown, setShown] = useState(false);
   return (
     <>
@@ -193,6 +243,7 @@ function ConnectedCard({ phrase, busy, onLoad, onSave, onForget }) {
         <button className="soft-button" type="button" disabled={busy} onClick={onLoad}><CloudDownload aria-hidden="true" /> Load</button>
         <button className="text-button" type="button" disabled={busy} onClick={onForget}>Forget on this device</button>
       </div>
+      <Previous phrase={phrase} updatedAt={updatedAt} onRestore={onRestore} />
     </>
   );
 }
@@ -414,7 +465,14 @@ function App() {
   const [bookmarks, setBookmarks] = useState(() => readConfig().bookmarks);
   const [profiles, setProfiles] = useState(() => readConfig().profiles);
   const [phrase, setPhrase] = useState(getPassphrase);
+  // Which saved copy the changes here started from, so a save cannot undo another phone's.
+  const [basedOn, setBasedOn] = useState(() => readConfig().updatedAt ?? '');
+  // The newer copy another phone saved meanwhile, until the parent chooses.
+  const [conflict, setConflict] = useState(null);
+  const [share, setShare] = useState(() => readShare(location.hash));
   const [dirty, setDirty] = useState(false);
+  const changed = useRef(false);
+  changed.current = dirty || Boolean(conflict);
   const [editing, setEditing] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
@@ -425,6 +483,40 @@ function App() {
     addEventListener('beforeunload', warn);
     return () => removeEventListener('beforeunload', warn);
   }, [dirty]);
+
+  // Start from the newest copy, unless there are changes here already.
+  useEffect(() => {
+    if (!phrase) return;
+    let stopped = false;
+    loadConfig(phrase).then(latest => {
+      if (!stopped && !changed.current && getPassphrase() === phrase && latest.updatedAt > (readConfig().updatedAt ?? '')) apply(latest);
+    }).catch(failure => console.warn('Using the setup saved on this device:', failure));
+    return () => { stopped = true; };
+  }, []);
+
+  // The Android app opens #share=… here, also while this page is already open.
+  useEffect(() => {
+    const read = () => setShare(previous => readShare(location.hash) ?? previous);
+    addEventListener('hashchange', read);
+    return () => removeEventListener('hashchange', read);
+  }, []);
+
+  useEffect(() => {
+    if (!share) return;
+    setShare(null);
+    history.replaceState(history.state, '', location.pathname);
+    const found = shortcutFromShare(share);
+    if (!found) {
+      setMessage({ text: 'There was no link in that share that the TV can open.', error: true });
+      return;
+    }
+    const existing = items.find(({ link }) => link === found.link);
+    if (existing) setEditing({ ...existing, hint: existing.hidden ? 'You already have this one, hidden.' : 'You already have this one.' });
+    else setEditing({
+      ...found, id: crypto.randomUUID(), isNew: true, emoji: '', image: '', hidden: false,
+      findName: !found.label, saves: !dirty
+    });
+  }, [share]);
 
   useEffect(() => {
     if (!message || message.error) return;
@@ -451,6 +543,8 @@ function App() {
     setItems(stored.shortcuts);
     setBookmarks(stored.bookmarks);
     setProfiles(stored.profiles);
+    setBasedOn(stored.updatedAt ?? '');
+    setConflict(null);
     setDirty(false);
   }
 
@@ -467,13 +561,22 @@ function App() {
   });
 
   const create = next => working(async () => {
-    apply(await saveConfig(next, setup()));
+    apply(await saveConfig(next, setup(), ''));
     remember(next);
     setMessage({ text: 'Setup saved. Write your five words down.' });
   });
 
-  const save = () => working(async () => {
-    apply(phrase ? await saveConfig(phrase, setup()) : { ...setup(), updatedAt: new Date().toISOString() });
+  const save = (config = setup(), from = basedOn) => working(async () => {
+    if (phrase) {
+      try {
+        apply(await saveConfig(phrase, config, from));
+      } catch (failure) {
+        if (failure.status !== 409 || !failure.current) throw failure;
+        setMessage(null);
+        setConflict(failure.current);
+        return;
+      }
+    } else apply({ ...config, updatedAt: new Date().toISOString() });
     setMessage({ text: phrase ? 'Saved. Other devices can take a minute to update.' : 'Saved on this device.' });
   });
 
@@ -482,6 +585,15 @@ function App() {
   function forget() {
     if (!confirm('Forget the passphrase on this device? Your shortcuts stay here, and the saved setup is kept.')) return;
     remember('');
+  }
+
+  function restore(copy) {
+    if (dirty && !confirm('Replace your unsaved changes with this earlier version?')) return;
+    setItems(copy.shortcuts);
+    setBookmarks(copy.bookmarks ?? []);
+    setProfiles(copy.profiles ?? {});
+    setDirty(true);
+    setMessage({ text: 'Earlier version restored. Tap Save to keep it.' });
   }
 
   function change(next) {
@@ -535,8 +647,11 @@ function App() {
 
   function keep(shortcut) {
     const exists = items.some(({ id }) => id === shortcut.id);
-    change(exists ? items.map(item => item.id === shortcut.id ? shortcut : item) : [...items, shortcut]);
+    const next = exists ? items.map(item => item.id === shortcut.id ? shortcut : item) : [...items, shortcut];
+    change(next);
     setEditing(null);
+    // A shared link is saved at once: the parent is about to go back to the other app.
+    if (editing.saves && !dirty) void report(save({ ...setup(), shortcuts: next }));
   }
 
   return (
@@ -545,7 +660,7 @@ function App() {
         <section className="side-card" aria-labelledby="sync-heading">
           <h2 id="sync-heading">{phrase ? 'Shared setup' : 'Load or share a setup'}</h2>
           {phrase
-            ? <ConnectedCard phrase={phrase} busy={busy} onSave={() => report(save())} onForget={forget}
+            ? <ConnectedCard phrase={phrase} updatedAt={basedOn} busy={busy} onRestore={restore} onSave={() => report(save())} onForget={forget}
               onLoad={() => report(load(phrase))} />
             : <ConnectForm busy={busy} onLoad={load} onCreate={create} />}
         </section>
@@ -553,6 +668,8 @@ function App() {
         {inApp && (
           <NowPlaying active bookmarks={bookmarks} onBookmark={addBookmark} onShortcut={now => setEditing(shortcutFrom(now))} />
         )}
+
+        {inApp && <TimerCard onMessage={setMessage} />}
 
         <div className="admin-heading">
           <h1>Shows</h1>
@@ -595,7 +712,19 @@ function App() {
         {inApp && <WatchLog onMessage={setMessage} />}
         <DeviceCard onMessage={setMessage} />
       </main>
-      {(dirty || message) && (
+      {conflict ? (
+        <div className="save-bar" role="alert">
+          <p>Another phone saved changes after you loaded this setup. Keep which one?</p>
+          <div className="conflict-actions">
+            <button className="primary-button" type="button" disabled={busy}
+              onClick={() => report(save(setup(), conflict.updatedAt))}>Mine</button>
+            <button className="soft-button" type="button" disabled={busy} onClick={() => {
+              apply(conflict);
+              setMessage({ text: 'Loaded the other phone\'s version.' });
+            }}>The other phone's</button>
+          </div>
+        </div>
+      ) : (dirty || message) && (
         <div className="save-bar">
           <p role="status" data-error={Boolean(message?.error)}>{message?.text ?? 'You have unsaved changes.'}</p>
           {dirty && <button className="primary-button" type="button" disabled={busy} onClick={() => report(save())}>
@@ -604,7 +733,7 @@ function App() {
         </div>
       )}
       <BottomNav page="parents" />
-      {editing && <Editor shortcut={editing} onSave={keep} onClose={() => setEditing(null)} />}
+      {editing && <Editor key={editing.id} shortcut={editing} onSave={keep} onClose={() => setEditing(null)} />}
     </>
   );
 }

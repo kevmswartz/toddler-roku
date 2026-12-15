@@ -39,6 +39,8 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var offlineView: View
     private var loadFailed = false
+    // The page to open: the remote, or the Parents page with something shared to it.
+    private var startUrl = BuildConfig.REMOTE_ORIGIN
     private lateinit var bridge: TvBridge
     private val network = Executors.newSingleThreadExecutor()
 
@@ -109,7 +111,9 @@ class MainActivity : Activity() {
             }
 
             override fun onPageFinished(view: WebView, url: String) {
-                if (!loadFailed) view.settings.cacheMode = WebSettings.LOAD_DEFAULT
+                if (loadFailed) return
+                view.settings.cacheMode = WebSettings.LOAD_DEFAULT
+                startUrl = BuildConfig.REMOTE_ORIGIN
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -128,7 +132,7 @@ class MainActivity : Activity() {
                 return true
             }
         }
-        bridge = TvBridge(settings, ::runOnUiThread, ::scanForTvs, ::askForHelperCode)
+        bridge = TvBridge(settings, ::searchForTvs, ::runOnUiThread, ::scanForTvs, ::askForHelperCode)
         WebViewCompat.addWebMessageListener(webView, "TvBridge", setOf(BuildConfig.REMOTE_ORIGIN)) {
                 _, message, sourceOrigin, isMainFrame, reply ->
             if (isMainFrame && isRemoteOrigin(sourceOrigin) &&
@@ -136,9 +140,31 @@ class MainActivity : Activity() {
                 bridge.receive(message.data, reply)
             }
         }
+        val shared = if (savedInstanceState == null) sharedPage(intent) else null
+        shared?.let { startUrl = it }
         loadRemote()
 
-        if (savedInstanceState == null && !settings.contains(TvBridge.CERTIFICATE_KEY)) scanForTvs()
+        if (savedInstanceState == null && shared == null && !settings.contains(TvBridge.CERTIFICATE_KEY)) scanForTvs()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (!::bridge.isInitialized) return
+        sharedPage(intent)?.let {
+            startUrl = it
+            loadRemote()
+        }
+    }
+
+    /**
+     * The Parents page with a link shared from another app, such as YouTube, for a new shortcut.
+     * It goes after the #, which the browser keeps to itself.
+     */
+    private fun sharedPage(intent: Intent): String? {
+        if (intent.action != Intent.ACTION_SEND || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.take(2000)?.takeIf { it.isNotBlank() } ?: return null
+        val title = (intent.getStringExtra(Intent.EXTRA_SUBJECT) ?: intent.getStringExtra(Intent.EXTRA_TITLE)).orEmpty().take(300)
+        return "${BuildConfig.REMOTE_ORIGIN}/admin#share=${Uri.encode(text)}&title=${Uri.encode(title)}"
     }
 
     // A plain load checks the server for a newer version; loadRemote() starts over after a failure.
@@ -151,7 +177,7 @@ class MainActivity : Activity() {
 
     private fun startLoad() {
         loadFailed = false
-        webView.loadUrl(BuildConfig.REMOTE_ORIGIN)
+        webView.loadUrl(startUrl)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -185,6 +211,12 @@ class MainActivity : Activity() {
             httpsPort(uri) == httpsPort(origin)
 
     private fun httpsPort(uri: Uri): Int = if (uri.port == -1) 443 else uri.port
+
+    private fun searchForTvs(): List<TvDiscovery.Device> = try {
+        TvDiscovery.findDevices(applicationContext)
+    } catch (_: InterruptedException) {
+        throw IOException("The search was stopped.")
+    }
 
     private fun scanForTvs() {
         val progress = AlertDialog.Builder(this)

@@ -30,7 +30,7 @@ function ask(command, params) {
     const timeout = setTimeout(() => {
       pending.delete(id);
       reject(new Error('The Android app did not answer.'));
-    }, 12000);
+    }, 20000); // Finding a TV that has a new address takes a while.
     pending.set(id, { resolve, reject, timeout });
     bridge.postMessage(JSON.stringify({ id, command, ...params }));
   });
@@ -46,6 +46,8 @@ export const chooseTv = () => ask('chooseTv');
 // Playback comes from Toddler TV Helper on the TV (android/tvhelper), when it is set up.
 export const getNowPlaying = async () => JSON.parse(await ask('nowPlaying'));
 export const seek = ms => ask('seek', { ms: Math.max(0, Math.round(ms)) });
+/** Counts [ms] down on the TV, over the video; 0 takes the countdown away. [pause]: pause the video at the end. */
+export const setTimer = (ms, pause) => ask('timer', { ms: Math.max(0, Math.round(ms)), pause });
 export const pairHelper = () => ask('pairHelper');
 /** The cover picture of what is playing, as an address an <img> can show, or ''. */
 export const getArt = async () => JSON.parse(await ask('art')).src ?? '';

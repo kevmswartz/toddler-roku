@@ -25,8 +25,8 @@ beforeEach(() => {
   };
 });
 
-function call(method, body, phrase = PHRASE) {
-  return worker.fetch(new Request('https://troku.test/api/config', {
+function call(method, body, phrase = PHRASE, path = '') {
+  return worker.fetch(new Request(`https://troku.test/api/config${path}`, {
     method, body: body && JSON.stringify(body),
     headers: { 'Content-Type': 'application/json', ...(phrase && { Authorization: `Bearer ${phrase}` }) }
   }), env);
@@ -53,6 +53,36 @@ test('limits guesses and saves', async () => {
   env.LOAD_LIMIT.limit = env.SAVE_LIMIT.limit = async () => ({ success: false });
   expect((await call('GET')).status).toBe(429);
   expect((await call('PUT', { shortcuts: [item] })).status).toBe(429);
+});
+
+// Saves are timestamped to the millisecond, so space them out.
+const tick = () => new Promise(resolve => setTimeout(resolve, 3));
+
+test('a save based on an older copy is refused, with the newer copy', async () => {
+  const first = await (await call('PUT', { shortcuts: [item], basedOn: '' })).json();
+  await tick();
+  const second = await (await call('PUT', { shortcuts: [{ ...item, label: 'Phone A' }], basedOn: first.updatedAt })).json();
+  const refused = await call('PUT', { shortcuts: [{ ...item, label: 'Phone B' }], basedOn: first.updatedAt });
+  expect(refused.status).toBe(409);
+  const { current } = await refused.json();
+  expect(current).toEqual(second);
+  expect((await (await call('GET')).json()).shortcuts[0].label).toBe('Phone A');
+  await tick();
+  expect((await call('PUT', { shortcuts: [{ ...item, label: 'Phone B' }], basedOn: current.updatedAt })).status).toBe(200);
+  // A new setup must not replace one that is already there.
+  expect((await call('PUT', { shortcuts: [item], basedOn: '' })).status).toBe(409);
+});
+
+test('keeps the last five copies a save replaced, apart from the setup itself', async () => {
+  expect(await (await call('GET', undefined, PHRASE, '/previous')).json()).toEqual([]);
+  for (let i = 0; i < 8; i++) {
+    expect((await call('PUT', { shortcuts: [{ ...item, label: `Save ${i}` }] })).status).toBe(200);
+  }
+  const previous = await (await call('GET', undefined, PHRASE, '/previous')).json();
+  expect(previous.map(({ shortcuts }) => shortcuts[0].label)).toEqual(['Save 6', 'Save 5', 'Save 4', 'Save 3', 'Save 2']);
+  expect(previous[0]).not.toHaveProperty('previous');
+  expect(await (await call('GET')).json()).not.toHaveProperty('previous');
+  expect((await call('GET', undefined, null, '/previous')).status).toBe(401);
 });
 
 test('makes valid passphrases', () => {

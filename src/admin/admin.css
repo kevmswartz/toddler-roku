@@ -72,3 +72,13 @@ label.check input { width: 22px; min-height: 22px; margin: 0; accent-color: var(
 .log-list strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .log-list span small { display: block; color: var(--muted); font-size: 12px; }
 .log-list > li > small { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+.timer-left { margin-top: 8px; font: 700 46px/1.1 var(--display); font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
+.timer-choices { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.timer-choices button { min-height: 48px; border: 0; border-radius: 12px; background: #efe8fd; color: #4a2c99; font-size: 17px; font-weight: 700; }
+.timer-choices button[aria-pressed="true"] { background: var(--violet); color: #fff; }
+.save-bar:has(.conflict-actions) { flex-direction: column; align-items: stretch; gap: 10px; }
+.conflict-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.previous-list { display: grid; gap: 4px; margin: 12px 0 0; padding: 0; list-style: none; }
+.previous-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.previous-list small { display: block; color: var(--muted); }

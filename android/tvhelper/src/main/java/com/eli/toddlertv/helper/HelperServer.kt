@@ -125,7 +125,8 @@ internal class HelperServer(
         // Kodi's media session never says where it is, so ask Kodi itself while it is the one playing.
         val inKodi = command in kodiCommands && onMain { media.current()?.packageName } == Kodi.PACKAGE
         return when (command) {
-            "now" -> onMain { media.describe(media.current()) }.also { if (inKodi) fromKodi(it) }
+            "now" -> onMain { media.describe(media.current()).put("timerMs", ScreenWatcher.timerLeft()) }
+                .also { if (inKodi) fromKodi(it) }
             "art" -> if (inKodi) kodi.art(kodi.playing()?.poster) else media.art(onMain { media.current() })
             "history" -> history.describe()
             "profiles" -> SeenProfiles.describe(context).put("screen", ScreenWatcher.running)
@@ -144,11 +145,33 @@ internal class HelperServer(
             }
             "play" -> if (if (inKodi) kodi.play(true) else onMain { media.play() }) done() else refuse("none", "Nothing is playing.")
             "pause" -> if (if (inKodi) kodi.play(false) else onMain { media.pause() }) done() else refuse("none", "Nothing is playing.")
+            "timer" -> when {
+                ms > MAX_TIMER_MS -> refuse("bad", "A timer can be up to three hours.")
+                onMain { ScreenWatcher.timer(ms) { if (arg == "pause") stopPlayback() } } -> done()
+                else -> refuse("screen", "Switch on the TV helper's screen reader to show a timer on the TV. Open Toddler TV Helper on the TV to see how.")
+            }
             "startAt" -> {
                 media.startAt(ms)
                 done()
             }
             else -> refuse("bad", "The helper does not know that request. Update the helper on the TV.")
+        }
+    }
+
+    /** Time is up: pause, or go to the TV's home screen if the app ignores that, as Plex does. */
+    private fun stopPlayback() {
+        thread(name = "timer-end", isDaemon = true) {
+            try {
+                if (!onMain { media.isPlaying() }) return@thread
+                if (onMain { media.current()?.packageName } == Kodi.PACKAGE) kodi.play(false) else onMain { media.pause() }
+                Thread.sleep(PAUSE_WAIT_MS)
+            } catch (_: Exception) {
+                // No answer to the pause; see below whether it still plays.
+            }
+            try {
+                onMain { if (media.isPlaying()) ScreenWatcher.goHome() }
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -201,5 +224,7 @@ internal class HelperServer(
         val nonceShape = Regex("[0-9a-f]{16,64}")
         val kodiCommands = setOf("now", "art", "seek", "play", "pause")
         const val MAX_MS = 48L * 60 * 60 * 1000
+        const val MAX_TIMER_MS = 3L * 60 * 60 * 1000
+        const val PAUSE_WAIT_MS = 2_500L
     }
 }

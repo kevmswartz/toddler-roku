@@ -7,8 +7,9 @@ import { BottomNav } from '../BottomNav.jsx';
 import { useConfig } from '../config.js';
 import { useAutoUpdate } from '../update.js';
 import { RemoteSheet, useSheet } from './RemoteSheet.jsx';
-import { getStatus, inApp, openLink, press } from '../tvClient.js';
+import { getNowPlaying, getStatus, inApp, openLink, press } from '../tvClient.js';
 import { Shortcuts } from './Shortcuts.jsx';
+import { Starting } from './Starting.jsx';
 import { appOfLink, parseYouTubeId } from '../../shared/shortcuts.js';
 import { NowPlaying } from '../NowPlaying.jsx';
 import './remote.css';
@@ -27,6 +28,7 @@ function useRemote() {
   const [refreshing, setRefreshing] = useState(false);
   const [activeKey, setActiveKey] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [starting, setStarting] = useState(null);
   const lastKey = useRef(0);
   const pressTimer = useRef(0);
   const launchedAt = useRef(0);
@@ -72,7 +74,7 @@ function useRemote() {
       } catch {
         // An older app answers with no status. Keep what we had.
       }
-      setNotice(skipped ? { text: `${done}. ${skipped}` } : { text: done });
+      setNotice(skipped || done ? { text: skipped || done } : null);
     } catch (error) {
       if (request !== lastKey.current) return;
       setTv(null);
@@ -84,14 +86,24 @@ function useRemote() {
 
   // Little fingers tap a lot: ignore more launches for a moment so the TV isn't flooded.
   // [profiles]: who to choose if the app asks who is watching.
-  function launch({ id, label, link, start }, profiles = {}) {
+  function launch(shortcut, profiles = {}) {
+    const { id, link, start } = shortcut;
     if (Date.now() - launchedAt.current < 2500) return;
     launchedAt.current = Date.now();
     const app = appOfLink(link) ?? '';
-    return run(id, `Opening ${label}`, () => openLink(tvLink(link), start, profiles[app] ?? '', app));
+    // The Starting screen says that it is opening, so there is no notice for that.
+    if (inApp) setStarting({ shortcut, key: launchedAt.current, before: getNowPlaying().catch(() => null) });
+    return run(id, '', async () => {
+      try {
+        return await openLink(tvLink(link), start, profiles[app] ?? '', app);
+      } catch (error) {
+        setStarting(null);
+        throw error;
+      }
+    });
   }
 
-  return { tv, refreshing, activeKey, notice, setNotice, refresh, send, launch };
+  return { tv, refreshing, activeKey, notice, setNotice, refresh, send, launch, starting, endStarting: () => setStarting(null) };
 }
 
 function Feedback({ notice }) {
@@ -127,7 +139,7 @@ function App() {
             )}
           </header>
         )}
-        <NowPlaying active={!sheet.open} bookmarks={bookmarks} quiet />
+        <NowPlaying active={!sheet.open && !remote.starting} bookmarks={bookmarks} quiet />
         <Shortcuts shortcuts={shortcuts} launch={shortcut => remote.launch(shortcut, profiles)} launching={remote.activeKey} />
       </main>
       <div className="nav-swipe"
@@ -139,7 +151,12 @@ function App() {
       <RemoteSheet {...sheet} remote={remote} bookmarks={bookmarks}>
         {sheet.open && <Feedback notice={remote.notice} />}
       </RemoteSheet>
-      {!sheet.open && <Feedback notice={remote.notice} />}
+      {remote.starting && (
+        <Starting key={remote.starting.key} {...remote.starting} onDone={remote.endStarting}>
+          <Feedback notice={remote.notice} />
+        </Starting>
+      )}
+      {!sheet.open && !remote.starting && <Feedback notice={remote.notice} />}
     </>
   );
 }

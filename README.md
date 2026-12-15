@@ -19,6 +19,15 @@ The Roku version of this project is on the `master` branch (tag `roku-final`).
 Buttons and shows work only in the Android app. A web page cannot open the certificate-based
 connection the TV needs, so in a desktop browser you can edit shows but not control the TV.
 
+While the TV opens a show, the remote covers the list with its picture and "Starting". It closes when
+the TV helper reports the show playing, or after a while (`src/remote/starting.js`).
+
+Each save says which copy it started from. If another phone has saved since, the Worker refuses and
+the Parents page asks which to keep. The last five replaced copies are under **Earlier versions**.
+
+Sharing a link to **Add to Toddler TV** from another Android app, such as YouTube, opens the Parents
+page with a new shortcut filled in (`#share=…`, read by `src/share.js`).
+
 Each shortcut is a web link, such as a YouTube video or a Disney+ title. The TV opens it with
 whichever app claims it, so that app has to be installed and signed in.
 
@@ -99,6 +108,10 @@ them as a drop-down per app, so the parent chooses a name instead of typing it. 
 their own screen (YouTube, Kodi) show the screen reader nothing, and Plex ignores its presses, so
 those keep picking whoever is selected.
 
+**Timer on the TV** on the Parents page counts down in the corner of the TV, over the video, and can
+pause it at the end. If the app ignores the pause (Plex does), the TV goes to its home screen. The
+helper draws it as an accessibility overlay, so it needs the screen reader (step 4) and helper 1.4.0.
+
 The remote then shows the title, play or pause, and a seek bar when an app allows seeking. A
 shortcut's **Start at** time works for any app that publishes a seekable media session. Plex opens
 the title's page and does not play by itself, and it ignores seeking from the helper. So for Plex
@@ -147,6 +160,9 @@ YouTube playing; when YouTube was already open, the video plays at once and noth
 
 Put the phone on the same Wi-Fi as the TV, hold **Parents**, tap **Choose TV**, pick the TV and type
 the six-character code it shows. Each phone pairs on its own, and several can use the TV at once.
+
+If the TV gets a new address, the app searches the Wi-Fi for the TV with the same certificate and
+carries on (`TvFinder.kt`).
 
 The TV keeps one pairing per certificate name. Before app 2.4.0 every phone's certificate was named
 "Toddler Remote", so pairing one phone made the TV forget another. Now a phone the TV does not know

@@ -19,6 +19,7 @@ class ScreenWatcher : AccessibilityService() {
     private val scanSoon = Runnable { scan() }
     private var answeredAt = 0L
     private var recordedAt = 0L
+    private val countdown by lazy { Countdown(this) }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -26,6 +27,8 @@ class ScreenWatcher : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        // The countdown is not an app on screen, and its ticking is no reason to read the screen.
+        if (event.packageName == packageName && event.className != HelperActivity::class.java.name) return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             event.packageName?.toString()?.takeIf { isApp(it) }?.let { foreground = it }
         }
@@ -45,6 +48,7 @@ class ScreenWatcher : AccessibilityService() {
 
     override fun onDestroy() {
         if (instance === this) instance = null
+        countdown.stop()
         super.onDestroy()
     }
 
@@ -184,6 +188,23 @@ class ScreenWatcher : AccessibilityService() {
             private set
 
         val running: Boolean get() = instance != null
+
+        /**
+         * Counts [ms] down over whatever is on screen, then runs [atEnd]; 0 takes the countdown away.
+         * False when the screen reader is off. Call these on the main thread.
+         */
+        fun timer(ms: Long, atEnd: () -> Unit): Boolean {
+            val watcher = instance ?: return false
+            if (ms > 0) watcher.countdown.start(ms, atEnd) else watcher.countdown.stop()
+            return true
+        }
+
+        /** Time left on the countdown, or null when there is none. */
+        fun timerLeft(): Long? = instance?.countdown?.left()
+
+        fun goHome() {
+            instance?.performGlobalAction(GLOBAL_ACTION_HOME)
+        }
 
         @Volatile private var pressedApp: String? = null
         @Volatile private var pressedAt = 0L

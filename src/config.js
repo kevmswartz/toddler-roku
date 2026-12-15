@@ -30,10 +30,10 @@ export function storeConfig(saved) {
   return config;
 }
 
-async function api(phrase, method, body) {
+async function api(phrase, method, body, path = '') {
   let response;
   try {
-    response = await fetch('/api/config', {
+    response = await fetch(`/api/config${path}`, {
       method,
       cache: 'no-store',
       signal: AbortSignal.timeout(10000),
@@ -45,13 +45,20 @@ async function api(phrase, method, body) {
   }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw Object.assign(new Error(data.error || 'Could not reach Troku.'), { status: response.status });
+    throw Object.assign(new Error(data.error || 'Could not reach Troku.'), { status: response.status, current: data.current });
   }
   return data;
 }
 
 export const loadConfig = phrase => api(phrase, 'GET');
-export const saveConfig = (phrase, { shortcuts, bookmarks, profiles }) => api(phrase, 'PUT', { shortcuts, bookmarks, profiles });
+/** The last few copies that saves replaced, newest first. */
+export const loadPrevious = phrase => api(phrase, 'GET', undefined, '/previous');
+/**
+ * [basedOn] is the updatedAt of the copy these changes started from, '' for a new setup. When
+ * another phone has saved since, this fails with status 409 and that phone's copy as [current].
+ */
+export const saveConfig = (phrase, { shortcuts, bookmarks, profiles }, basedOn) =>
+  api(phrase, 'PUT', { shortcuts, bookmarks, profiles, basedOn });
 
 // Shows this device's copy at once, then picks up newer changes whenever the remote comes into view.
 export function useConfig() {
