@@ -126,7 +126,9 @@ internal class TvBridge(
                             if (startMs > 0) result = startLater(host, startMs, result)
                             playYouTube(host, paired, helperCode, launch)
                         } else if (isDisney && helperCode != null) {
-                            if (startMs > 0) result = startLater(host, startMs, result)
+                            // Disney+ resumes a title where it was left, so a title with no start
+                            // time is moved back to the beginning once it plays.
+                            if (startMs > 0 || isDisneyTitle) result = startLater(host, startMs, result)
                             playDisney(host, paired, helperCode, launch, profile, isDisneyTitle)
                         } else {
                             if (startMs > 0) result = startLater(host, startMs, result)

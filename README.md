@@ -132,7 +132,9 @@ play address) and jumps back if it does anyway. To set up Kodi:
 Disney+ opened from closed asks "Who's watching?". The helper's screen reader chooses the profile
 chosen on the Parents page, or the one already selected, and closes pop-ups such as film adverts
 (which open with Watch Trailer selected). For a title's link, the phone presses OK as a backup, as
-for YouTube, but waits while the helper's own press takes effect.
+for YouTube, but waits while the helper's own press takes effect. Disney+ resumes a part-watched
+title where it was left, so the helper moves a title's link back to the beginning (or to its Start at
+time) once it plays.
 
 The Plex app answers the screen reader's presses but ignores them, so it gets remote presses only. YouTube
 draws its own screen, which the screen reader cannot see.
