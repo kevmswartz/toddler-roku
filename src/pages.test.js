@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { readShare, shortcutFromShare } from './share.js';
-import { hasStarted, longestWait } from './remote/starting.js';
+import { hasStarted, helperState, longestWait, problemWith } from './remote/starting.js';
 
 const VIDEO = 'https://www.youtube.com/watch?v=JXOTmWl5t3A';
 const YOUTUBE = 'com.google.android.youtube.tv';
@@ -39,5 +39,29 @@ test('Plex may play in Kodi, and an app alone has started once it is on screen',
   expect(hasStarted(plex, none, { available: true, state: 'playing', app: 'org.xbmc.kodi', title: 'Movie' })).toBe(true);
   expect(hasStarted('app:org.pbskids.video', none, { ...none, foreground: 'org.pbskids.video' })).toBe(true);
   expect(hasStarted('https://www.disneyplus.com', none, { ...none, foreground: YOUTUBE })).toBe(false);
-  expect(longestWait(VIDEO, false)).toBeLessThan(longestWait(VIDEO, true));
+  expect(longestWait(VIDEO, '')).toBeLessThan(longestWait(VIDEO, 'answers'));
+});
+
+test('offers another try only when the helper should know whether the show started', () => {
+  const on = { available: true, state: 'playing', app: YOUTUBE, title: 'Bluey', foreground: YOUTUBE };
+  const idle = { available: true, state: 'none' };
+  expect(problemWith(VIDEO, 'answers', idle, null)).toBe('failed');
+  expect(problemWith(VIDEO, 'answers', null, null)).toBe('failed');
+  expect(problemWith(VIDEO, 'silent', null, null)).toBe('unsure');
+  expect(problemWith(VIDEO, '', null, null)).toBe('');
+  // The show that was tapped is the one already playing; another one still playing is a failure.
+  expect(problemWith(VIDEO, 'answers', on, { link: VIDEO, title: 'Bluey' })).toBe('');
+  expect(problemWith(VIDEO, 'answers', on, { link: 'https://youtu.be/GC_mV1IpjWA', title: 'Bluey' })).toBe('failed');
+  // An app that should be in front, with and without the helper's screen reader.
+  expect(problemWith('https://www.disneyplus.com', 'answers', on, null)).toBe('failed');
+  expect(problemWith('https://www.disneyplus.com', 'answers', idle, null)).toBe('');
+  expect(problemWith('https://www.netflix.com/title/123', 'answers', on, null)).toBe('');
+});
+
+test('knows whether the helper is set up, and forgives a missed answer', () => {
+  expect(helperState('', { available: false, reason: 'setup' })).toBe('');
+  expect(helperState('', null)).toBe('');
+  expect(helperState('', { available: false, reason: 'missing' })).toBe('silent');
+  expect(helperState('silent', { available: true })).toBe('answers');
+  expect(helperState('answers', { available: false, reason: 'missing' })).toBe('answers');
 });

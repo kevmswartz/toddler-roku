@@ -42,6 +42,7 @@ class MainActivity : Activity() {
     // The page to open: the remote, or the Parents page with something shared to it.
     private var startUrl = BuildConfig.REMOTE_ORIGIN
     private lateinit var bridge: TvBridge
+    private lateinit var homeWifi: HomeWifi
     private val network = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -101,7 +102,8 @@ class MainActivity : Activity() {
                 if (!request.isForMainFrame) return
                 loadFailed = true
                 if (view.settings.cacheMode == WebSettings.LOAD_DEFAULT) {
-                    // The TV still works without internet, so fall back to the last copy.
+                    // The page keeps its own offline copy (src/sw.js). This is for a phone that does
+                    // not have one yet: the last pages the browser happened to keep.
                     view.settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
                     view.post { startLoad() }
                 } else {
@@ -132,6 +134,7 @@ class MainActivity : Activity() {
                 return true
             }
         }
+        homeWifi = HomeWifi(applicationContext)
         bridge = TvBridge(settings, ::searchForTvs, ::runOnUiThread, ::scanForTvs, ::askForHelperCode)
         WebViewCompat.addWebMessageListener(webView, "TvBridge", setOf(BuildConfig.REMOTE_ORIGIN)) {
                 _, message, sourceOrigin, isMainFrame, reply ->
@@ -424,6 +427,7 @@ class MainActivity : Activity() {
         if (::bridge.isInitialized) {
             WebViewCompat.removeWebMessageListener(webView, "TvBridge")
             bridge.close()
+            homeWifi.close()
             (webView.parent as? LinearLayout)?.removeView(webView)
             webView.destroy()
         }

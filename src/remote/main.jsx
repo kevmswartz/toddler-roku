@@ -5,6 +5,7 @@ import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/space-grotesk';
 import { BottomNav } from '../BottomNav.jsx';
 import { useConfig } from '../config.js';
+import { keepPages, keepPictures } from '../offline.js';
 import { useAutoUpdate } from '../update.js';
 import { RemoteSheet, useSheet } from './RemoteSheet.jsx';
 import { getNowPlaying, getStatus, inApp, openLink, press } from '../tvClient.js';
@@ -125,6 +126,7 @@ function App() {
   const { shortcuts, bookmarks, profiles } = useConfig();
   const swipeStart = useRef(null);
   useAutoUpdate();
+  useEffect(() => { void keepPictures(shortcuts); }, [shortcuts]);
 
   return (
     <>
@@ -152,7 +154,8 @@ function App() {
         {sheet.open && <Feedback notice={remote.notice} />}
       </RemoteSheet>
       {remote.starting && (
-        <Starting key={remote.starting.key} {...remote.starting} onDone={remote.endStarting}>
+        <Starting key={remote.starting.key} {...remote.starting} onDone={remote.endStarting}
+          onRetry={() => remote.launch(remote.starting.shortcut, profiles)}>
           <Feedback notice={remote.notice} />
         </Starting>
       )}
@@ -161,4 +164,5 @@ function App() {
   );
 }
 
+keepPages();
 createRoot(document.getElementById('app')).render(<App />);

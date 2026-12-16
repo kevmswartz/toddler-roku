@@ -6,8 +6,6 @@ import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.ConnectException
-import java.net.InetSocketAddress
-import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.SecureRandom
 
@@ -27,8 +25,7 @@ internal object HelperClient {
             .put("cmd", command).put("ms", ms).put("arg", arg).put("time", time).put("nonce", nonce)
             .put("sig", HelperLink.sign(code, command, ms, arg, time, nonce))
         val line = try {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress(host, HelperLink.PORT), 1_500)
+            TvSockets.connect(host, HelperLink.PORT, 1_500).use { socket ->
                 socket.soTimeout = 6_000
                 socket.getOutputStream().apply {
                     write((request.toString() + "\n").toByteArray(Charsets.UTF_8))

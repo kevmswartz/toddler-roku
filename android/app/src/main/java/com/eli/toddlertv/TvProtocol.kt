@@ -4,8 +4,6 @@ import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.IOException
-import java.net.InetSocketAddress
-import java.net.Socket
 import java.security.MessageDigest
 import java.security.cert.Certificate
 import java.security.interfaces.RSAPublicKey
@@ -85,9 +83,8 @@ private class Link(context: SSLContext, host: String, port: Int) : Closeable {
     private val input: DataInputStream
 
     init {
-        val plain = Socket()
+        val plain = TvSockets.connect(host, port, 4000)
         try {
-            plain.connect(InetSocketAddress(host, port), 4000)
             plain.soTimeout = 8000
             socket = context.socketFactory.createSocket(plain, host, port, true) as SSLSocket
             socket.startHandshake()

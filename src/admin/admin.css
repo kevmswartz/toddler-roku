@@ -82,3 +82,20 @@ label.check input { width: 22px; min-height: 22px; margin: 0; accent-color: var(
 .previous-list { display: grid; gap: 4px; margin: 12px 0 0; padding: 0; list-style: none; }
 .previous-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
 .previous-list small { display: block; color: var(--muted); }
+
+/* Covers the Parents page until someone types the PIN. */
+.pin-lock {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 24px;
+  border: 0;
+  background: linear-gradient(170deg, #cdeaff, #e6dcff 48%, #ffe3ea 78%, #fff0cf);
+  color: var(--ink);
+}
+.pin-lock[open] { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+.pin-lock > svg { width: 44px; height: 44px; color: var(--violet); }
+.pin-lock form, .pin-lock .card-help { width: min(100%, 340px); }
+.pin-lock .pin-input { width: 190px; font-size: 32px; letter-spacing: 0.35em; text-align: center; -webkit-text-security: disc; }

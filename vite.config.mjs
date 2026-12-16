@@ -1,5 +1,5 @@
 import { defineConfig, loadEnv } from 'vite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import androidReleaseUrl from './scripts/android-release.cjs';
 
 // The phone app's version, so pages can tell an older installed app that a new one is out.
@@ -27,6 +27,18 @@ export default defineConfig(({ mode, command }) => {
             name: 'troku-version',
             generateBundle() {
                 this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build: buildId, app: androidVersion() }) });
+            }
+        }, {
+            // The service worker keeps every file of this build on the phone.
+            name: 'troku-offline',
+            generateBundle: {
+                order: 'post',
+                handler(_options, bundle) {
+                    const files = [...Object.keys(bundle).filter(name => name.startsWith('assets/')), ...readdirSync('public')];
+                    const source = readFileSync('src/sw.js', 'utf8').replace('__BUILD__', buildId)
+                        .replace('__FILES__', JSON.stringify(files.map(name => `/${name}`)));
+                    this.emitFile({ type: 'asset', fileName: 'sw.js', source });
+                }
             }
         }, {
             name: 'troku-apk-download',

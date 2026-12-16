@@ -20,6 +20,8 @@ import { NowPlaying, appName, clock } from '../NowPlaying.jsx';
 import { chooseTv, getHistory, getSeenProfiles, inApp, pairHelper } from '../tvClient.js';
 import { apkUrl, newerApp, updateNow } from '../update.js';
 import { readShare, shortcutFromShare, youTubeTitle } from '../share.js';
+import { keepPages } from '../offline.js';
+import { PinCard, PinLock, useLock } from './pin.jsx';
 import { TimerCard } from './TimerCard.jsx';
 
 function Editor({ shortcut, onSave, onClose }) {
@@ -460,7 +462,7 @@ function shortcutFrom(now) {
   return { ...base, kind: 'link', hint: `${appName(now.app)} does not tell the TV which title this is. Paste its web address.` };
 }
 
-function App() {
+function App({ locked }) {
   const [items, setItems] = useState(() => readConfig().shortcuts);
   const [bookmarks, setBookmarks] = useState(() => readConfig().bookmarks);
   const [profiles, setProfiles] = useState(() => readConfig().profiles);
@@ -502,7 +504,8 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!share) return;
+    // The editor would open on top of the PIN.
+    if (!share || locked) return;
     setShare(null);
     history.replaceState(history.state, '', location.pathname);
     const found = shortcutFromShare(share);
@@ -516,7 +519,7 @@ function App() {
       ...found, id: crypto.randomUUID(), isNew: true, emoji: '', image: '', hidden: false,
       findName: !found.label, saves: !dirty
     });
-  }, [share]);
+  }, [share, locked]);
 
   useEffect(() => {
     if (!message || message.error) return;
@@ -710,6 +713,7 @@ function App() {
         <BookmarkList bookmarks={bookmarks} onChange={changeBookmarks} />
         <ProfilesCard profiles={profiles} onChange={changeProfiles} />
         {inApp && <WatchLog onMessage={setMessage} />}
+        <PinCard onMessage={setMessage} />
         <DeviceCard onMessage={setMessage} />
       </main>
       {conflict ? (
@@ -738,4 +742,18 @@ function App() {
   );
 }
 
-createRoot(document.getElementById('app')).render(<App />);
+// Locking again keeps the page underneath, so unsaved changes are not lost.
+function Parents() {
+  const [locked, unlock] = useLock();
+  const opened = useRef(false);
+  opened.current ||= !locked;
+  return (
+    <>
+      {opened.current && <App locked={locked} />}
+      {locked && <PinLock onOpen={unlock} />}
+    </>
+  );
+}
+
+keepPages();
+createRoot(document.getElementById('app')).render(<Parents />);

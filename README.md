@@ -20,7 +20,18 @@ Buttons and shows work only in the Android app. A web page cannot open the certi
 connection the TV needs, so in a desktop browser you can edit shows but not control the TV.
 
 While the TV opens a show, the remote covers the list with its picture and "Starting". It closes when
-the TV helper reports the show playing, or after a while (`src/remote/starting.js`).
+the TV helper reports the show playing. If the helper cannot confirm that in time, it offers
+**Try again**. Without the helper, or for links it cannot judge, it just closes
+(`src/remote/starting.js`).
+
+The remote also works without internet, as long as the phone and TV share the Wi-Fi. After one visit
+online, a service worker (`src/sw.js`, filled in by `vite.config.mjs`) keeps both pages and the shows'
+pictures on the phone. Saving a shared setup still needs internet, and so do shows that stream. When
+the Wi-Fi has no internet, Android moves apps to mobile data, so the app ties its TV connections to
+the Wi-Fi (`HomeWifi.kt`).
+
+**Parent PIN** on the Parents page makes it ask for four digits when it opens, and again after a
+minute away. Each phone has its own. The five words of a shared setup remove a forgotten one.
 
 Each save says which copy it started from. If another phone has saved since, the Worker refuses and
 the Parents page asks which to keep. The last five replaced copies are under **Earlier versions**.
