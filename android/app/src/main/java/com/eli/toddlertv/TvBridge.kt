@@ -190,6 +190,10 @@ internal class TvBridge(
      * Turns the TV on if it says it is off, and waits for it to come on, since a sleeping TV ignores
      * links and the helper cannot wake it. Power only when the TV says it is off, and not again while
      * it is still waking, so this never turns a TV off or stops what is playing.
+     *
+     * A TV that is on may be showing its screensaver, which stays over an app opened behind it (the
+     * show plays, but only its sound comes through). Wake Up ends the screensaver and does nothing
+     * else: Android keeps it from apps, so it never pauses or moves what is playing.
      */
     private val wake: (TvSession) -> Unit = { tv ->
         val sinceWoken = System.nanoTime() - wokeAt
@@ -200,6 +204,9 @@ internal class TvBridge(
             while (tv.alive && tv.isOn != true && System.nanoTime() < until) Thread.sleep(WAKE_CHECK_MS)
             // On is reported before the home screen is ready for a link.
             Thread.sleep(WAKE_SETTLE_MS)
+        } else if (tv.isOn != false) {
+            tv.press(WAKE_UP_KEY)
+            Thread.sleep(SCREENSAVER_WAIT_MS)
         }
     }
 
@@ -592,6 +599,9 @@ internal class TvBridge(
         private const val PLEX_APP = "com.plexapp.android"
         private const val BACK_KEY = 4
         private const val POWER_KEY = 26
+        private const val WAKE_UP_KEY = 224
+        // The screensaver takes a moment to close before an app can come to the front.
+        private const val SCREENSAVER_WAIT_MS = 700L
         private const val WAKE_WAIT_MS = 10_000L
         private const val WAKE_CHECK_MS = 200L
         private const val WAKE_SETTLE_MS = 2_500L

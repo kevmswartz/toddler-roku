@@ -42,7 +42,8 @@ page with a new shortcut filled in (`#share=…`, read by `src/share.js`).
 Each shortcut is a web link, such as a YouTube video or a Disney+ title. The TV opens it with
 whichever app claims it, so that app has to be installed and signed in.
 If the TV says it is off, a shortcut turns it on first (Power, and only then, so it never turns a
-TV off) and waits for it to wake.
+TV off) and waits for it to wake. A TV that is on gets Wake Up, which closes the screensaver (a show
+opened behind it plays with only its sound) and does nothing else.
 
 ## Develop
 
