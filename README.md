@@ -41,6 +41,8 @@ page with a new shortcut filled in (`#share=…`, read by `src/share.js`).
 
 Each shortcut is a web link, such as a YouTube video or a Disney+ title. The TV opens it with
 whichever app claims it, so that app has to be installed and signed in.
+If the TV says it is off, a shortcut turns it on first (Power, and only then, so it never turns a
+TV off) and waits for it to wake.
 
 ## Develop
 
@@ -158,7 +160,8 @@ chosen on the Parents page, or the one already selected, and closes pop-ups such
 (which open with Watch Trailer selected). For a title's link, the phone presses OK as a backup, as
 for YouTube, but waits while the helper's own press takes effect. Disney+ resumes a part-watched
 title where it was left, so the helper moves a title's link back to the beginning (or to its Start at
-time) once it plays.
+time) once it plays. Disney+ can jump to where it was left a few seconds after it starts, so for
+the first half minute the phone also checks and moves it back again.
 
 The Plex app answers the screen reader's presses but ignores them, so it gets remote presses only. YouTube
 draws its own screen, which the screen reader cannot see.

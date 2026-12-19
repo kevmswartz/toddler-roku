@@ -97,7 +97,8 @@ internal class TvBridge(
             }
             "getStatus" -> { _ -> }
             "keypress" -> keys[request.opt("key") as? String]?.let { code -> { tv: TvSession -> tv.press(code) } }
-            "launch" -> (request.opt("link") as? String)?.takeIf(::isLink)?.let { link -> { tv: TvSession -> tv.open(link) } }
+            // A sleeping TV ignores links, so wake it first.
+            "launch" -> (request.opt("link") as? String)?.takeIf(::isLink)?.let { link -> { tv: TvSession -> wake(tv); tv.open(link) } }
             else -> null
         } ?: return send(reply, id, error = "Unsupported TV command or key.")
 
@@ -143,7 +144,7 @@ internal class TvBridge(
                             // Disney+ resumes a title where it was left, so a title with no start
                             // time is moved back to the beginning once it plays.
                             if (startMs > 0 || isDisneyTitle) result = startLater(host, startMs, result)
-                            playDisney(host, paired, helperCode, launch, profile, isDisneyTitle)
+                            playDisney(host, paired, helperCode, launch, profile, isDisneyTitle, startMs)
                         } else {
                             if (startMs > 0) result = startLater(host, startMs, result)
                             // Other apps: the helper's screen reader chooses the profile, if it can see it.
@@ -182,8 +183,37 @@ internal class TvBridge(
         false
     }
 
-    // The helper starts Kodi itself, but cannot wake the TV.
-    private val wake: (TvSession) -> Unit = { tv -> if (tv.isOn == false) tv.press(POWER_KEY) }
+    // When Power was last pressed to wake the TV. Only touched on the executor's thread.
+    private var wokeAt = 0L
+
+    /**
+     * Turns the TV on if it says it is off, and waits for it to come on, since a sleeping TV ignores
+     * links and the helper cannot wake it. Power only when the TV says it is off, and not again while
+     * it is still waking, so this never turns a TV off or stops what is playing.
+     */
+    private val wake: (TvSession) -> Unit = { tv ->
+        val sinceWoken = System.nanoTime() - wokeAt
+        if (tv.isOn == false && (wokeAt == 0L || sinceWoken > TimeUnit.MILLISECONDS.toNanos(WAKE_AGAIN_MS))) {
+            tv.press(POWER_KEY)
+            wokeAt = System.nanoTime()
+            val until = wokeAt + TimeUnit.MILLISECONDS.toNanos(WAKE_WAIT_MS)
+            while (tv.alive && tv.isOn != true && System.nanoTime() < until) Thread.sleep(WAKE_CHECK_MS)
+            // On is reported before the home screen is ready for a link.
+            Thread.sleep(WAKE_SETTLE_MS)
+        }
+    }
+
+    /** Wakes the TV for something the helper opens. Quietly does nothing if the TV cannot be reached. */
+    private fun wakeForHelper(host: String) {
+        val paired = settings.getString(CERTIFICATE_KEY, null) ?: return
+        try {
+            val task = FutureTask { run(reach(host, paired), paired, wake) }
+            executor.execute(task)
+            task.get(WAKE_WAIT_MS + WAKE_SETTLE_MS + 10_000, TimeUnit.MILLISECONDS)
+        } catch (_: Exception) {
+            // The helper may still manage; it says so if it cannot.
+        }
+    }
 
     /**
      * Plex opens its profile picker or the title's page, and neither plays by itself. OK plays: it
@@ -237,18 +267,44 @@ internal class TvBridge(
      * selected. For a title, OK on the remote is the backup, as for YouTube; for the app alone it
      * is not, since OK on the home screen would start something else.
      */
-    private fun playDisney(host: String, paired: String, code: String, launch: Int, profile: String, title: Boolean) {
+    private fun playDisney(host: String, paired: String, code: String, launch: Int, profile: String, title: Boolean, startMs: Long) {
         Thread({
             try {
                 val screen = guide(host, code, "$DISNEY_APP|$profile|")
                 if (title) {
                     val firstWait = if (screen) DISNEY_GUIDED_WAIT_MS else DISNEY_FIRST_WAIT_MS
                     pressUntilPlaying(host, paired, code, launch, DISNEY_APP, firstWait, DISNEY_NEXT_WAIT_MS)
+                    keepDisneyAt(host, code, launch, startMs)
                 }
             } catch (_: InterruptedException) {
             } catch (_: Exception) {
             }
         }, "disney-play").apply { isDaemon = true }.start()
+    }
+
+    /**
+     * Disney+ resumes a part-watched title where it was left, and can jump there a few seconds after
+     * it starts playing from the beginning, after the helper's own move has run. So watch the first
+     * half minute of playing and move it back to [startMs] whenever it is further away than the time
+     * it has been playing explains.
+     */
+    private fun keepDisneyAt(host: String, code: String, launch: Int, startMs: Long) {
+        var since = 0L // When it was seen playing near [startMs], or 0 before that.
+        repeat(DISNEY_RESUME_CHECKS) {
+            Thread.sleep(DISNEY_RESUME_CHECK_MS)
+            if (launches.get() != launch) return
+            val now = HelperClient.call(host, code, "now")
+            if (now.optString("app") != DISNEY_APP || now.optString("state") != "playing") return@repeat
+            val position = milliseconds(now.opt("positionMs")) ?: return@repeat
+            val at = System.nanoTime()
+            val played = if (since == 0L) 0L else TimeUnit.NANOSECONDS.toMillis(at - since)
+            if (kotlin.math.abs(position - (startMs + played)) <= DISNEY_RESUMED_MS) {
+                if (since == 0L) since = at
+                return@repeat
+            }
+            HelperClient.call(host, code, "seek", startMs)
+            since = System.nanoTime()
+        }
     }
 
     /** Asks the helper to guide the app on screen; true when its screen reader is on. */
@@ -330,6 +386,8 @@ internal class TvBridge(
         }
         try {
             helperExecutor.execute {
+                // Opening an app needs the TV awake.
+                if (command == "open") wakeForHelper(host)
                 val (result, error) = try {
                     var at: String = host
                     val answer = try {
@@ -534,6 +592,11 @@ internal class TvBridge(
         private const val PLEX_APP = "com.plexapp.android"
         private const val BACK_KEY = 4
         private const val POWER_KEY = 26
+        private const val WAKE_WAIT_MS = 10_000L
+        private const val WAKE_CHECK_MS = 200L
+        private const val WAKE_SETTLE_MS = 2_500L
+        // A TV still waking can say it is off; another Power then would turn it off again.
+        private const val WAKE_AGAIN_MS = 20_000L
         private const val RIGHT_KEY = 22
         private const val SELECT_KEY = 23
         private const val PLEX_KEY_GAP_MS = 600L
@@ -548,6 +611,10 @@ internal class TvBridge(
         private const val DISNEY_FIRST_WAIT_MS = 8_000L
         private const val DISNEY_GUIDED_WAIT_MS = 14_000L
         private const val DISNEY_NEXT_WAIT_MS = 6_000L
+        private const val DISNEY_RESUME_CHECKS = 10
+        private const val DISNEY_RESUME_CHECK_MS = 3_000L
+        // Further from the start time than this, beyond the time played, means Disney+ resumed.
+        private const val DISNEY_RESUMED_MS = 20_000L
         private val disneyTitleLink = Regex("https://www\\.disneyplus\\.com/(play|video|movies|series)/\\S+")
         private const val PLEX_NEXT_WAIT_MS = 7_000L
         private const val YOUTUBE_FIRST_WAIT_MS = 6_000L
