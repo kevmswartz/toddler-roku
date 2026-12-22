@@ -122,6 +122,10 @@ them as a drop-down per app, so the parent chooses a name instead of typing it. 
 their own screen (YouTube, Kodi) show the screen reader nothing, and Plex ignores its presses, so
 those keep picking whoever is selected.
 
+Google TV can put its own "Choose a profile" screen over a show a moment after the TV wakes. For half a
+minute after something is opened, the screen reader watches for that and opens the show again on top
+(`ProfileChooser.kt`). This needs helper 1.5.0.
+
 **Timer on the TV** on the Parents page counts down in the corner of the TV, over the video, and can
 pause it at the end. If the app ignores the pause (Plex does), the TV goes to its home screen. The
 helper draws it as an accessibility overlay, so it needs the screen reader (step 4) and helper 1.4.0.
@@ -144,6 +148,13 @@ episodes crashes Kodi). Stopping an episode early, or playing something else, en
 drops play requests sent while it is starting, so the helper waits for its `plex_authenticated` flag. Without
 Kodi (or with an older helper) the phone falls back to the Plex app.
 
+After the TV has slept, that flag is still set, but PlexKodiConnect waits ten seconds after Kodi wakes,
+marks the server offline and checks it again. A title asked for before that is over fails with "Playback
+failed". So after a sleep the helper waits for Kodi to say it woke and for those seconds to pass, which
+makes the first Plex title take about 20 seconds. It then checks that the title plays, and if not,
+closes the message and asks again, up to three times (`KodiStart.kt`). It never asks while Kodi is still
+working on a request, because a second one crashes Kodi.
+
 The helper talks to Kodi on its JSON-RPC port 9090, which only answers apps on the TV itself and
 needs no password (Kodi's "Allow remote control from applications on this system", on by default).
 PlexKodiConnect jumps to where Plex last left a title; the helper asks it not to (`resume=0` in its
@@ -162,7 +173,8 @@ chosen on the Parents page, or the one already selected, and closes pop-ups such
 for YouTube, but waits while the helper's own press takes effect. Disney+ resumes a part-watched
 title where it was left, so the helper moves a title's link back to the beginning (or to its Start at
 time) once it plays. Disney+ can jump to where it was left a few seconds after it starts, so for
-the first half minute the phone also checks and moves it back again.
+the first half minute the phone also checks and moves it back again, unless someone on that phone moves
+it first, such as with a bookmark. The presses and waits for each app are in `TitleStarter.kt`.
 
 The Plex app answers the screen reader's presses but ignores them, so it gets remote presses only. YouTube
 draws its own screen, which the screen reader cannot see.

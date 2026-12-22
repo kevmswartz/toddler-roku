@@ -35,6 +35,7 @@ internal class HelperServer(
     private val kodi = Kodi(context)
 
     fun start() {
+        kodi.start()
         // Every few seconds, note what is playing for the watch log.
         thread(name = "helper-history", isDaemon = true) {
             while (!closed) {
@@ -137,7 +138,15 @@ internal class HelperServer(
                 kodi.playPlex(arg, ms) -> done()
                 else -> refuse("bad", "That is not a Plex link.")
             }
-            "open" -> if (Opener.open(context, arg)) done() else refuse("open", "The TV would not open that.")
+            "open" -> if (Opener.open(context, arg)) {
+                ScreenWatcher.keepInFront(context, arg)
+                done()
+            } else refuse("open", "The TV would not open that.")
+            "opened" -> {
+                // The phone just opened this link: open it again if the TV's profile chooser covers it.
+                ScreenWatcher.keepInFront(context, arg)
+                done()
+            }
             "guide" -> {
                 // After the phone opens a title: get past profile pickers and press play, by name.
                 ScreenWatcher.guide(arg)
@@ -214,6 +223,7 @@ internal class HelperServer(
 
     override fun close() {
         closed = true
+        kodi.close()
         try {
             socket?.close()
         } catch (_: IOException) {

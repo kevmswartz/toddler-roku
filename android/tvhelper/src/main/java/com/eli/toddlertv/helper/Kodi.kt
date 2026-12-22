@@ -1,6 +1,9 @@
 package com.eli.toddlertv.helper
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -10,8 +13,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
+import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
+import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -27,9 +32,96 @@ import kotlin.math.abs
  * control from applications on this system"), so only the helper can use it. Unlike the Plex app,
  * Kodi starts a title by name, says where it is, and jumps when asked.
  */
-internal class Kodi(private val context: Context) {
+internal class Kodi(private val context: Context) : Closeable {
     private val ids = AtomicInteger()
     private val plays = AtomicInteger()
+    // The link being started, until it plays.
+    @Volatile private var starting: String? = null
+
+    // For KodiStart: when the screen went off, and when Kodi started or said it woke.
+    @Volatile private var sleptAt = 0L
+    @Volatile private var startedAt = 0L
+    @Volatile private var wokeAt = 0L
+    @Volatile private var closed = false
+    @Volatile private var news: Socket? = null
+
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            sleptAt = SystemClock.elapsedRealtime()
+        }
+    }
+
+    /** Listens for the TV going to sleep and for Kodi waking up. */
+    fun start() {
+        if (!installed) return
+        context.registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        thread(name = "kodi-news", isDaemon = true) {
+            while (!closed) {
+                try {
+                    Socket().use { socket ->
+                        news = socket
+                        socket.connect(InetSocketAddress("127.0.0.1", PORT), TIMEOUT_MS)
+                        val input = BufferedInputStream(socket.getInputStream())
+                        while (!closed) {
+                            if (JSONObject(readObject(input)).optString("method") == "System.OnWake") {
+                                wokeAt = SystemClock.elapsedRealtime()
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Kodi is closed, or closing.
+                }
+                Thread.sleep(NEWS_AGAIN_MS)
+            }
+        }
+    }
+
+    override fun close() {
+        closed = true
+        plays.incrementAndGet()
+        runCatching { news?.close() }
+        runCatching { context.unregisterReceiver(screenOff) }
+    }
+
+    /** Kodi, for starting [item] as part of [request]. */
+    private inner class Door(private val request: Int, private val item: JSONObject?) : KodiDoor {
+        override fun now() = SystemClock.elapsedRealtime()
+        override fun sleep(ms: Long) = Thread.sleep(ms)
+        override fun wanted() = plays.get() == request
+        override fun signedIn(): Boolean? = try {
+            result("XBMC.GetInfoLabels", JSONObject().put("labels", JSONArray().put(PKC_READY))).optString(PKC_READY) == "true"
+        } catch (_: ConnectException) {
+            null
+        } catch (_: IOException) {
+            false // Running, but too busy to answer.
+        }
+        override val sleptAt get() = this@Kodi.sleptAt
+        override val startedAt get() = this@Kodi.startedAt
+        override val wokeAt get() = this@Kodi.wokeAt
+        override fun started() {
+            this@Kodi.startedAt = now()
+        }
+        // While Kodi starts a video it can be too busy to answer. That is not a failure.
+        override fun playing() = try { videoPlayer() != null } catch (_: IOException) { false }
+        override fun busy() = shows("busydialog", "busydialognocancel") ?: true
+        override fun failureShown() = shows("okdialog") ?: false
+        override fun closeFailure() {
+            try { call("Input.Select") } catch (_: IOException) {}
+        }
+        override fun open() {
+            // An answer that comes late still means it was asked: KodiStart sees whether it plays.
+            try { call("Player.Open", JSONObject().put("item", item)) } catch (_: IOException) {}
+        }
+    }
+
+    /** Whether Kodi shows any of these dialogs; null when it does not answer. */
+    private fun shows(vararg dialogs: String): Boolean? = try {
+        val names = dialogs.map { "Window.IsVisible($it)" }
+        val answer = result("XBMC.GetInfoBooleans", JSONObject().put("booleans", JSONArray(names)))
+        names.any { answer.optBoolean(it) }
+    } catch (_: IOException) {
+        null
+    }
 
     val installed: Boolean
         get() = try {
@@ -117,11 +209,18 @@ internal class Kodi(private val context: Context) {
         val match = plexLink.matchEntire(link) ?: return false
         val isShow = match.groupValues[1].isNotEmpty()
         val item = match.groupValues[2]
+        if (starting == link) {
+            // Tapped again while it starts: that is under way, and starting over would only take longer.
+            Opener.open(context, "app:$PACKAGE")
+            return true
+        }
         val request = plays.incrementAndGet()
+        starting = link
         thread(name = "kodi-play", isDaemon = true) {
             try {
                 Opener.open(context, "app:$PACKAGE")
-                if (!waitForKodi(request)) return@thread
+                ScreenWatcher.keepInFront(context, "app:$PACKAGE")
+                if (!KodiStart(Door(request, null)).ready()) return@thread
                 val target = (if (isShow) show(item) else title(item))
                     // PlexKodiConnect copies the library slowly, and not while something plays. A
                     // movie can be played by its Plex number anyway, the way its own menus do.
@@ -136,15 +235,24 @@ internal class Kodi(private val context: Context) {
                 if (episodes != null) {
                     playOn(episodes.objects(), startMs, request)
                 } else {
-                    call("Player.Open", JSONObject().put("item", target))
-                    holdAt(startMs, request)
+                    if (KodiStart(Door(request, target)).play()) {
+                        started(request)
+                        holdAt(startMs, request)
+                    }
                 }
             } catch (_: IOException) {
             } catch (_: InterruptedException) {
             } catch (_: RuntimeException) {
+            } finally {
+                started(request)
             }
         }
         return true
+    }
+
+    /** [request] is no longer starting: it plays, or it never will. */
+    private fun started(request: Int) {
+        if (plays.get() == request) starting = null
     }
 
     /**
@@ -156,7 +264,8 @@ internal class Kodi(private val context: Context) {
     private fun playOn(episodes: List<JSONObject>, startMs: Long, request: Int) {
         for ((index, episode) in episodes.withIndex()) {
             if (plays.get() != request) return
-            call("Player.Open", JSONObject().put("item", episode))
+            if (!KodiStart(Door(request, episode)).play()) return
+            started(request)
             holdAt(if (index == 0) startMs else 0, request)
             val title = waitForPlaying(request)?.title ?: return
             var last: Playing? = null
@@ -183,24 +292,6 @@ internal class Kodi(private val context: Context) {
             Thread.sleep(1_000)
         }
         return null
-    }
-
-    /**
-     * Waits for Kodi to answer and PlexKodiConnect to be signed in; false if they are not, or a
-     * newer request came. PlexKodiConnect drops play requests sent while it is still starting.
-     */
-    private fun waitForKodi(request: Int): Boolean {
-        val started = SystemClock.elapsedRealtime()
-        val ready = JSONObject().put("labels", JSONArray().put(PKC_READY))
-        while (plays.get() == request && SystemClock.elapsedRealtime() - started < START_WAIT_MS) {
-            try {
-                if (result("XBMC.GetInfoLabels", ready).optString(PKC_READY) == "true") return plays.get() == request
-            } catch (_: IOException) {
-                // Kodi is still starting.
-            }
-            Thread.sleep(1_000)
-        }
-        return false
     }
 
     // PlexKodiConnect's library entries are plugin addresses with the Plex item number in them.
@@ -295,10 +386,11 @@ internal class Kodi(private val context: Context) {
         const val PACKAGE = "org.xbmc.kodi"
         const val PORT = 9090
         const val TIMEOUT_MS = 3_000
+        const val NEWS_AGAIN_MS = 2_000L
         const val MAX_QUEUE = 50
         const val START_WAIT_MS = 60_000L
         const val PLUGIN = "plugin://plugin.video.plexkodiconnect"
-        /** Set by PlexKodiConnect once it has started and signed in to Plex. */
+        /** Set by PlexKodiConnect once it has signed in to Plex. It stays set while the TV sleeps. */
         const val PKC_READY = "Window(10000).Property(plex_authenticated)"
         const val MOVIE_PLAY = "$PLUGIN.movies/?mode=play&plex_type=movie&plex_id="
         const val HOLD_MS = 45_000L

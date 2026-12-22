@@ -31,6 +31,8 @@ internal class TvBridge(
     )
     // Each launch bumps this, so pressing play for an earlier Plex title stops.
     private val launches = AtomicInteger()
+    // Each time a person moves playback, this goes up, so a title being held at its start is let go.
+    private val moves = AtomicInteger()
     private val finder = TvFinder(findTvs, { ip ->
         try {
             TvSession(TvIdentity.context, ip).use { fingerprint(it.serverCertificate) }
@@ -65,6 +67,7 @@ internal class TvBridge(
             "nowPlaying" -> return askHelper(reply, id, "now", 0)
             "seek" -> {
                 val ms = milliseconds(request.opt("ms")) ?: return send(reply, id, error = "Unsupported TV command or key.")
+                moves.incrementAndGet()
                 return askHelper(reply, id, "seek", ms)
             }
             "timer" -> {
@@ -81,6 +84,11 @@ internal class TvBridge(
                 val then = profileApp?.takeIf { target == "app:$it" }?.let { app -> "$app|$profile|" }
                 return askHelper(reply, id, "open", 0, target, then)
             }
+        }
+        if (request.opt("command") == "keypress") {
+            if (request.opt("key") in movingKeys) moves.incrementAndGet()
+            // Leaving the show also ends the presses that were getting it to play.
+            if (request.opt("key") in leavingKeys) launches.incrementAndGet()
         }
         val startMs = milliseconds(request.opt("startMs")) ?: 0L
         val link = if (request.opt("command") == "launch") request.opt("link") as? String else null
@@ -126,6 +134,7 @@ internal class TvBridge(
                     tv!!
                     if (request.opt("command") == "launch" && !inKodi) {
                         // The TV answers a link it will not open with an error, not with silence.
+                        if (helperCode != null && link != null) keepInFront(host, helperCode, link)
                         Thread.sleep(LINK_ANSWER_WAIT_MS)
                         val refused = tv.lastError?.takeIf { it.at >= sentAt }
                         if (refused != null) throw LinkRefusedException()
@@ -136,15 +145,15 @@ internal class TvBridge(
                         if (inKodi) {
                             // The helper does the rest.
                         } else if (isPlex && helperCode != null) {
-                            playPlexFromStart(host, paired, helperCode, launch)
+                            startTitle(host, paired, helperCode, launch) { plex() }
                         } else if (isYouTube && helperCode != null) {
                             if (startMs > 0) result = startLater(host, startMs, result)
-                            playYouTube(host, paired, helperCode, launch)
+                            startTitle(host, paired, helperCode, launch) { youTube() }
                         } else if (isDisney && helperCode != null) {
                             // Disney+ resumes a title where it was left, so a title with no start
                             // time is moved back to the beginning once it plays.
                             if (startMs > 0 || isDisneyTitle) result = startLater(host, startMs, result)
-                            playDisney(host, paired, helperCode, launch, profile, isDisneyTitle, startMs)
+                            startTitle(host, paired, helperCode, launch) { disney(profile, isDisneyTitle, startMs) }
                         } else {
                             if (startMs > 0) result = startLater(host, startMs, result)
                             // Other apps: the helper's screen reader chooses the profile, if it can see it.
@@ -222,95 +231,47 @@ internal class TvBridge(
         }
     }
 
-    /**
-     * Plex opens its profile picker or the title's page, and neither plays by itself. OK plays: it
-     * picks the profile on the picker, starts a new title from the beginning, and resumes a title
-     * watched part way. Press it until the helper says Plex is playing. If it resumed part way,
-     * Back returns to the page with Resume chosen, and Right then OK is the restart button beside
-     * it. (Plex ignores seeking through its media session, so the helper cannot move it.)
-     */
-    private fun playPlexFromStart(host: String, paired: String, code: String, launch: Int) {
+    /** Gets a title past the app's own screens on a thread of its own. See [TitleStarter]. */
+    private fun startTitle(host: String, paired: String, code: String, launch: Int, action: TitleStarter.() -> Unit) {
+        val starter = TitleStarter(object : StartingTv {
+            override fun now() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime())
+            override fun sleep(ms: Long) = Thread.sleep(ms)
+            override fun latest() = launches.get() == launch
+            override fun moves() = moves.get()
+            override fun playback() = playback(HelperClient.call(host, code, "now"))
+            override fun press(app: String, key: Int) = pressIn(host, paired, launch, app, key)
+            override fun guide(task: String) = guide(host, code, task)
+            override fun seek(ms: Long) {
+                HelperClient.call(host, code, "seek", ms)
+            }
+        })
         Thread({
             try {
-                // Plex takes no presses from the helper's screen reader (it says yes and does
-                // nothing), so this is all remote presses.
-                val openedAt = System.nanoTime()
-                val playing = pressUntilPlaying(host, paired, code, launch, PLEX_APP, PLEX_FIRST_WAIT_MS, PLEX_NEXT_WAIT_MS)
-                val position = playing?.let { milliseconds(it.opt("positionMs")) } ?: return@Thread
-                // Further in than the time since the link was opened: Plex resumed instead of starting.
-                val sinceOpened = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - openedAt)
-                if (position < maxOf(PLEX_RESUMED_MS, sinceOpened + PLEX_RESUMED_MS)) return@Thread
-                if (!pressIn(host, paired, launch, PLEX_APP, BACK_KEY)) return@Thread
-                Thread.sleep(PLEX_PAGE_WAIT_MS)
-                if (pressIn(host, paired, launch, PLEX_APP, RIGHT_KEY)) {
-                    Thread.sleep(PLEX_KEY_GAP_MS)
-                    pressIn(host, paired, launch, PLEX_APP, SELECT_KEY)
-                }
+                starter.action()
             } catch (_: InterruptedException) {
             } catch (_: Exception) {
                 // The TV or helper stopped answering; leave the rest to the person.
             }
-        }, "plex-play").apply { isDaemon = true }.start()
+        }, "start-title").apply { isDaemon = true }.start()
     }
 
-    /**
-     * YouTube opened from closed shows its account picker, with the last account chosen; OK picks
-     * it and the video then plays. Opened already, it plays straight away and nothing is pressed.
-     */
-    private fun playYouTube(host: String, paired: String, code: String, launch: Int) {
-        Thread({
-            try {
-                // YouTube draws its own screen, which the helper's screen reader cannot see.
-                pressUntilPlaying(host, paired, code, launch, YOUTUBE_APP, YOUTUBE_FIRST_WAIT_MS, YOUTUBE_NEXT_WAIT_MS)
-            } catch (_: InterruptedException) {
-            } catch (_: Exception) {
-            }
-        }, "youtube-play").apply { isDaemon = true }.start()
-    }
+    private fun playback(answer: JSONObject) = Playback(
+        app = answer.optString("app"),
+        state = answer.optString("state"),
+        positionMs = milliseconds(answer.opt("positionMs")),
+        guidedApp = answer.optString("guidedApp"),
+        guidedMs = answer.optLong("guidedMs", Long.MAX_VALUE)
+    )
 
     /**
-     * Disney+ opened from closed asks "Who's watching?" first, and plays a title's link once a
-     * profile is chosen. The helper's screen reader chooses the named profile, or the one already
-     * selected. For a title, OK on the remote is the backup, as for YouTube; for the app alone it
-     * is not, since OK on the home screen would start something else.
+     * Tells the helper what was just opened, so it can open it again when Google TV's own profile
+     * chooser comes up over it, as it does just after the TV wakes.
      */
-    private fun playDisney(host: String, paired: String, code: String, launch: Int, profile: String, title: Boolean, startMs: Long) {
-        Thread({
-            try {
-                val screen = guide(host, code, "$DISNEY_APP|$profile|")
-                if (title) {
-                    val firstWait = if (screen) DISNEY_GUIDED_WAIT_MS else DISNEY_FIRST_WAIT_MS
-                    pressUntilPlaying(host, paired, code, launch, DISNEY_APP, firstWait, DISNEY_NEXT_WAIT_MS)
-                    keepDisneyAt(host, code, launch, startMs)
-                }
-            } catch (_: InterruptedException) {
-            } catch (_: Exception) {
-            }
-        }, "disney-play").apply { isDaemon = true }.start()
-    }
-
-    /**
-     * Disney+ resumes a part-watched title where it was left, and can jump there a few seconds after
-     * it starts playing from the beginning, after the helper's own move has run. So watch the first
-     * half minute of playing and move it back to [startMs] whenever it is further away than the time
-     * it has been playing explains.
-     */
-    private fun keepDisneyAt(host: String, code: String, launch: Int, startMs: Long) {
-        var since = 0L // When it was seen playing near [startMs], or 0 before that.
-        repeat(DISNEY_RESUME_CHECKS) {
-            Thread.sleep(DISNEY_RESUME_CHECK_MS)
-            if (launches.get() != launch) return
-            val now = HelperClient.call(host, code, "now")
-            if (now.optString("app") != DISNEY_APP || now.optString("state") != "playing") return@repeat
-            val position = milliseconds(now.opt("positionMs")) ?: return@repeat
-            val at = System.nanoTime()
-            val played = if (since == 0L) 0L else TimeUnit.NANOSECONDS.toMillis(at - since)
-            if (kotlin.math.abs(position - (startMs + played)) <= DISNEY_RESUMED_MS) {
-                if (since == 0L) since = at
-                return@repeat
-            }
-            HelperClient.call(host, code, "seek", startMs)
-            since = System.nanoTime()
+    private fun keepInFront(host: String, code: String, link: String) {
+        try {
+            HelperClient.call(host, code, "opened", 0, link)
+        } catch (_: IOException) {
+            // An older helper, or none answering. The link is open either way.
         }
     }
 
@@ -319,37 +280,6 @@ internal class TvBridge(
         HelperClient.call(host, code, "guide", 0, task).optBoolean("screen")
     } catch (_: IOException) {
         false
-    }
-
-    /**
-     * Presses OK in [app] until the helper says it is playing, at most [AUTO_PRESSES] times, and
-     * never while it is loading (a press then could pause it). Returns what the helper reported.
-     */
-    private fun pressUntilPlaying(
-        host: String, paired: String, code: String, launch: Int, app: String, firstWait: Long, nextWait: Long
-    ): JSONObject? {
-        var checks = LOADING_CHECKS
-        for (attempt in 1..AUTO_PRESSES) {
-            Thread.sleep(if (attempt == 1) firstWait else nextWait)
-            val answer = HelperClient.call(host, code, "now")
-            // The helper's screen reader just pressed a button in this app: let it start, however slowly.
-            if (answer.optString("guidedApp") == app && answer.optLong("guidedMs", Long.MAX_VALUE) < GUIDED_RECENT_MS) {
-                checks = GUIDED_CHECKS
-                if (answer.optString("app") == app && answer.optString("state") == "playing") return answer
-                break
-            }
-            val now = answer.takeIf { it.optString("app") == app }
-            if (now?.optString("state") == "playing") return now
-            if (now?.optString("state") == "loading") break
-            if (!pressIn(host, paired, launch, app, SELECT_KEY)) return null
-        }
-        repeat(checks) {
-            Thread.sleep(LOADING_CHECK_MS)
-            if (launches.get() != launch) return null
-            HelperClient.call(host, code, "now")
-                .takeIf { it.optString("app") == app && it.optString("state") == "playing" }?.let { return it }
-        }
-        return null
     }
 
     /** Presses [key] on the TV only while this launch is the latest and [app] is in front. */
@@ -596,8 +526,6 @@ internal class TvBridge(
             return number.toLong()
         }
         private const val LINK_ANSWER_WAIT_MS = 1200L
-        private const val PLEX_APP = "com.plexapp.android"
-        private const val BACK_KEY = 4
         private const val POWER_KEY = 26
         private const val WAKE_UP_KEY = 224
         // The screensaver takes a moment to close before an app can come to the front.
@@ -607,34 +535,11 @@ internal class TvBridge(
         private const val WAKE_SETTLE_MS = 2_500L
         // A TV still waking can say it is off; another Power then would turn it off again.
         private const val WAKE_AGAIN_MS = 20_000L
-        private const val RIGHT_KEY = 22
-        private const val SELECT_KEY = 23
-        private const val PLEX_KEY_GAP_MS = 600L
-        private const val YOUTUBE_APP = "com.google.android.youtube.tv"
-        private const val AUTO_PRESSES = 3
-        // Measured on an onn 4K Pro: Plex's page is ready 6 to 11 seconds after a cold start.
-        private const val PLEX_FIRST_WAIT_MS = 9_000L
-        private const val DISNEY_APP = "com.disney.disneyplus"
-        private const val GUIDED_RECENT_MS = 60_000L
-        // Plex has taken half a minute to start what the screen reader pressed.
-        private const val GUIDED_CHECKS = 25
-        private const val DISNEY_FIRST_WAIT_MS = 8_000L
-        private const val DISNEY_GUIDED_WAIT_MS = 14_000L
-        private const val DISNEY_NEXT_WAIT_MS = 6_000L
-        private const val DISNEY_RESUME_CHECKS = 10
-        private const val DISNEY_RESUME_CHECK_MS = 3_000L
-        // Further from the start time than this, beyond the time played, means Disney+ resumed.
-        private const val DISNEY_RESUMED_MS = 20_000L
         private val disneyTitleLink = Regex("https://www\\.disneyplus\\.com/(play|video|movies|series)/\\S+")
-        private const val PLEX_NEXT_WAIT_MS = 7_000L
-        private const val YOUTUBE_FIRST_WAIT_MS = 6_000L
-        private const val YOUTUBE_NEXT_WAIT_MS = 5_000L
-        private const val LOADING_CHECKS = 4
-        private const val LOADING_CHECK_MS = 2_000L
-        // Further in than this means Plex resumed, so restart it from the beginning.
-        private const val PLEX_RESUMED_MS = 15_000L
-        private const val PLEX_PAGE_WAIT_MS = 2_500L
         private const val FRESH_STATUS_WAIT_MS = 400L
+
+        private val movingKeys = setOf("Rewind", "FastForward", "Left", "Right")
+        private val leavingKeys = setOf("Home", "Back", "Power")
 
         // Android key codes.
         private val keys = mapOf(

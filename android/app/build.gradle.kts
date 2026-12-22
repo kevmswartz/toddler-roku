@@ -24,8 +24,8 @@ android {
         applicationId = "com.eli.toddlertv"
         minSdk = 24
         targetSdk = 36
-        versionCode = 15
-        versionName = "2.7.2"
+        versionCode = 16
+        versionName = "2.7.3"
         buildConfigField("String", "REMOTE_ORIGIN", "\"$origin\"")
     }
 

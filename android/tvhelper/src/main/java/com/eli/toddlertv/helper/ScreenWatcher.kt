@@ -1,6 +1,7 @@
 package com.eli.toddlertv.helper
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -31,6 +32,7 @@ class ScreenWatcher : AccessibilityService() {
         if (event.packageName == packageName && event.className != HelperActivity::class.java.name) return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             event.packageName?.toString()?.takeIf { isApp(it) }?.let { foreground = it }
+            chooser.sees(event.packageName?.toString(), event.className?.toString())
         }
         main.removeCallbacks(scanSoon)
         main.postDelayed(scanSoon, SCAN_DELAY_MS)
@@ -97,6 +99,13 @@ class ScreenWatcher : AccessibilityService() {
                 }
             }
         }
+    }
+
+    /** On Google TV's own profile chooser: the selected profile, as OK on the remote would. */
+    private fun chooseSelected() {
+        val root = rootInActiveWindow ?: return
+        if (root.packageName?.toString() != ProfileChooser.LAUNCHER) return
+        collect(root).firstOrNull { it.isFocused }?.let(::click)
     }
 
     /** Notes the profile names on a "Who's watching?" screen, top row first, left to right. */
@@ -204,6 +213,32 @@ class ScreenWatcher : AccessibilityService() {
 
         fun goHome() {
             instance?.performGlobalAction(GLOBAL_ACTION_HOME)
+        }
+
+        private val chooser = ProfileChooser()
+
+        /**
+         * A moment after the TV wakes, Google TV puts its own "Choose a profile" over whatever was
+         * just opened. For the next half minute, open [target] again when that happens: it comes
+         * back to the front, with nothing chosen. If the chooser stays, choose the selected profile.
+         */
+        fun keepInFront(context: Context, target: String) {
+            val watcher = instance ?: return
+            watcher.main.post {
+                val watch = chooser.watch(SystemClock.elapsedRealtime())
+                watcher.main.post(object : Runnable {
+                    override fun run() {
+                        val front = watcher.rootInActiveWindow?.packageName?.toString() ?: ProfileChooser.LAUNCHER
+                        when (chooser.next(watch, SystemClock.elapsedRealtime(), front == ProfileChooser.LAUNCHER)) {
+                            ProfileChooser.Step.OVER -> return
+                            ProfileChooser.Step.WAIT -> {}
+                            ProfileChooser.Step.REOPEN -> Opener.open(context, target)
+                            ProfileChooser.Step.CHOOSE -> watcher.chooseSelected()
+                        }
+                        watcher.main.postDelayed(this, ProfileChooser.CHECK_MS)
+                    }
+                })
+            }
         }
 
         @Volatile private var pressedApp: String? = null
